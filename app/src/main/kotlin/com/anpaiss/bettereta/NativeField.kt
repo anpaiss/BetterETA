@@ -12,6 +12,7 @@ import android.text.TextUtils
 import android.util.DisplayMetrics
 import android.util.TypedValue
 import android.widget.RemoteViews
+import java.text.DateFormatSymbols
 import io.hammerhead.karooext.models.ViewConfig
 import kotlin.math.max
 
@@ -37,6 +38,10 @@ object NativeField {
     private const val TITLE_PITCH_DP = 26f / 1.875f
     private const val TITLE_GAP_DP = 2f      // free space kept above the title and between it and the digits
     private const val STATUS_SP = 19f        // "No Route" nativo: maiuscole alte 24 px, largo 131 px
+    // With the 12-hour clock "2:45 PM" did not fit and the digits came out smaller than the other fields'
+    // (issue #2, 28/11/2026): AM/PM is drawn small, on the digits' baseline, and the digits keep their size
+    private const val AMPM_SCALE = 0.42f
+    private const val AMPM_GAP_EM = 0.08f
 
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = Typeface.create("ibm-plex-sans-condensed", Typeface.NORMAL)
@@ -90,16 +95,41 @@ object NativeField {
         val titleBottom = base - pitch
 
         val status = value.none { it.isDigit() }
-        paint.textSize = if (status) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, STATUS_SP, dm) else digitPx
-        paint.measureText(value).let { if (it > room) paint.textSize *= room / it }
-        val textW = paint.measureText(value)
         if (status) {
+            paint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, STATUS_SP, dm)
+            paint.measureText(value).let { if (it > room) paint.textSize *= room / it }
             paint.getTextBounds("H", 0, 1, bounds)
-            canvas.drawText(value, x(textW), (titleBottom + h + bounds.height()) / 2f, paint)
-        } else {
-            canvas.drawText(value, x(textW), digitBase, paint)
+            canvas.drawText(value, x(paint.measureText(value)), (titleBottom + h + bounds.height()) / 2f, paint)
+            return@synchronized bmp
+        }
+        val (main, ampm) = splitAmPm(value)
+        var size = digitPx
+        fun widths(): Triple<Float, Float, Float> {
+            paint.textSize = size; val mw = paint.measureText(main)
+            if (ampm.isEmpty()) return Triple(mw, 0f, 0f)
+            paint.textSize = size * AMPM_SCALE
+            return Triple(mw, size * AMPM_GAP_EM, paint.measureText(ampm))
+        }
+        var (mw, gap, aw) = widths()
+        if (mw + gap + aw > room) { size *= room / (mw + gap + aw); widths().let { mw = it.first; gap = it.second; aw = it.third } }
+        val left = x(mw + gap + aw)
+        paint.textSize = size
+        canvas.drawText(main, left, digitBase, paint)
+        if (ampm.isNotEmpty()) {
+            paint.textSize = size * AMPM_SCALE
+            canvas.drawText(ampm, left + mw + gap, digitBase, paint)
         }
         bmp
+    }
+
+    /** "2:45 PM" → ("2:45", "PM"), with the locale's AM/PM markers; any other value → (value, ""). */
+    internal fun splitAmPm(value: String, markers: Array<String> = DateFormatSymbols.getInstance().amPmStrings): Pair<String, String> {
+        for (m in markers) {
+            if (m.isEmpty() || !value.endsWith(m)) continue
+            val main = value.dropLast(m.length).trimEnd()
+            if (main.isNotEmpty() && main.last().isDigit()) return main to m
+        }
+        return value to ""
     }
 
     /** Le righe del titolo: quelle date con "\n", oppure una riga lunga spezzata tra le parole; con [maxLines] 1 tutto su una riga. */
