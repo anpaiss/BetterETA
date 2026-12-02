@@ -218,4 +218,6 @@ BetterETA is free and open source, and will stay that way. If it made a ride bet
 
 MIT, see [LICENSE](LICENSE). The bundled Barlow Condensed font is licensed under the SIL Open Font License 1.1 ([`app/src/main/assets/OFL-BarlowCondensed.txt`](app/src/main/assets/OFL-BarlowCondensed.txt)).
 
+Built with [karoo-ext](https://github.com/hammerheadnav/karoo-ext) by Hammerhead, licensed under the Apache License 2.0.
+
 If you build on this code, or on its ideas, a mention is much appreciated: a link to this repository is enough.
