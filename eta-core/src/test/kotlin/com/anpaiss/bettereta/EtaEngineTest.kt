@@ -195,4 +195,22 @@ class EtaEngineTest {
         assertTrue("col fattore per pendenza sarebbe ${expected(fLeaf)} s, non $secs",
             kotlin.math.abs(expected(fLeaf) - secs) > 8.0)
     }
+
+    @Test
+    fun `the timeline ends at the same time as the breakdown`() = runBlocking {
+        // 1.1 km flat, then 1.1 km climbing 110 m (10 %)
+        val (eng, _, pipeline) = engine(listOf(
+            RouteWaypoint(45.0000, 9.0, 300.0),
+            RouteWaypoint(45.0100, 9.0, 300.0),
+            RouteWaypoint(45.0200, 9.0, 411.0),
+        ))
+        val segs = pipeline.remainingSegments()
+        for (base in listOf(false, true)) {
+            val tl = eng.timeline(segs, base)
+            assertEquals(segs.size, tl.seconds.size)
+            assertEquals(eng.computeBreakdown(segs, base).seconds.toDouble(), tl.seconds.last(), 1.0)
+            assertEquals(segs.sumOf { it.distanceM }, tl.endsM.last(), 1e-6)
+            assertTrue((1 until tl.seconds.size).all { tl.seconds[it] > tl.seconds[it - 1] && tl.endsM[it] > tl.endsM[it - 1] })
+        }
+    }
 }

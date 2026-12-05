@@ -19,6 +19,11 @@
         <provider android:authorities="com.anpaiss.karoosim.state" />
     </queries>
 
+    <!-- RouteTimesProvider: read by our other extensions (RideSafe), same signature only -->
+    <permission
+        android:name="com.anpaiss.permission.ROUTE_TIMES"
+        android:protectionLevel="signature" />
+
     <application
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
@@ -75,6 +80,13 @@
                 android:name="com.anpaiss.karooswitches.kind"
                 android:value="time" />
         </receiver>
+
+        <!-- When the rider gets where on the route (RouteTimes): for our other extensions only -->
+        <provider
+            android:name=".RouteTimesProvider"
+            android:authorities="${applicationId}.routetimes"
+            android:exported="true"
+            android:readPermission="com.anpaiss.permission.ROUTE_TIMES" />
 
         <!-- Backup to Drive through RideStats (KarooSwitches); the permission comes from the library -->
         <provider

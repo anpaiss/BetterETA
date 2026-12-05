@@ -61,27 +61,12 @@ class EtaEngine(
         var memoryM = 0.0
         var physicsM = 0.0
         for (seg in segments) {
-            // predict guarantees >= 0.5 m/s (coerceAtLeast in AdaptiveSpeedModel)
-            val p = if (baseOnly) speedModel.predictBase(seg.gradePct, seg.surface, fallback)
-                    else speedModel.predict(seg.gradePct, seg.surface, fallback)
-            val phys = physicsFirst?.predictSpeedMs(seg.gradePct, seg.surface)?.coerceAtLeast(0.5)
-            var v = phys ?: p.speedMs
-            if (phys != null) physicsM += seg.distanceM
-            // Memoria per tratto: velocità di base ricordata × fattore di giornata,
-            // fusa col bucket pesando i passaggi (n/(n+1)). Il fattore è quello della
-            // classe di fondo, lo stesso con cui closeWayPass ha normato la velocità
-            // salvata: con quello per pendenza la memoria tornava scalata di
-            // f_foglia/f_classe (17/10, replay: 2,3 % medio per passaggio).
-            val mem = if (seg.wayKey != 0L) wayMemory?.estimate(seg.wayKey) else null
-            if (mem != null) {
-                val w = mem.passes / (mem.passes + 1.0)
-                val f = if (baseOnly) 1.0 else speedModel.dayFactorForSurface(seg.surface)
-                v = (w * mem.speedMs * f + (1.0 - w) * v).coerceAtLeast(0.5)
-                memoryM += seg.distanceM
-            }
-            totalSec += seg.distanceM / v
+            val s = speedOf(seg, baseOnly)
+            if (s.physics) physicsM += seg.distanceM
+            if (s.memory) memoryM += seg.distanceM
+            totalSec += seg.distanceM / s.speedMs
             totalM   += seg.distanceM
-            if (p.fromFallback) fallbackM += seg.distanceM
+            if (s.fallback) fallbackM += seg.distanceM
         }
         return Breakdown(
             totalSec.toLong(),
@@ -89,5 +74,47 @@ class EtaEngine(
             if (totalM > 0.0) memoryM / totalM else 0.0,
             if (totalM > 0.0) physicsM / totalM else 0.0,
         )
+    }
+
+    /**
+     * The time to reach the end of each segment, in seconds from the start of [segments], with the same speeds as
+     * [computeBreakdown]: `ends[i]` metres along [segments], reached after `seconds[i]`. For other extensions that
+     * want to know when the rider gets where (RideSafe: the ice risk at the hour of arrival).
+     */
+    fun timeline(segments: List<RouteSegment>, baseOnly: Boolean = false): Timeline {
+        val ends = DoubleArray(segments.size)
+        val seconds = DoubleArray(segments.size)
+        var m = 0.0
+        var t = 0.0
+        segments.forEachIndexed { i, seg ->
+            m += seg.distanceM
+            t += seg.distanceM / speedOf(seg, baseOnly).speedMs
+            ends[i] = m; seconds[i] = t
+        }
+        return Timeline(ends, seconds)
+    }
+
+    class Timeline(val endsM: DoubleArray, val seconds: DoubleArray)
+
+    private class SegmentSpeed(val speedMs: Double, val fallback: Boolean, val memory: Boolean, val physics: Boolean)
+
+    private fun speedOf(seg: RouteSegment, baseOnly: Boolean): SegmentSpeed {
+        // predict guarantees >= 0.5 m/s (coerceAtLeast in AdaptiveSpeedModel)
+        val p = if (baseOnly) speedModel.predictBase(seg.gradePct, seg.surface, fallback)
+                else speedModel.predict(seg.gradePct, seg.surface, fallback)
+        val phys = physicsFirst?.predictSpeedMs(seg.gradePct, seg.surface)?.coerceAtLeast(0.5)
+        var v = phys ?: p.speedMs
+        // Memoria per tratto: velocità di base ricordata × fattore di giornata,
+        // fusa col bucket pesando i passaggi (n/(n+1)). Il fattore è quello della
+        // classe di fondo, lo stesso con cui closeWayPass ha normato la velocità
+        // salvata: con quello per pendenza la memoria tornava scalata di
+        // f_foglia/f_classe (17/10, replay: 2,3 % medio per passaggio).
+        val mem = if (seg.wayKey != 0L) wayMemory?.estimate(seg.wayKey) else null
+        if (mem != null) {
+            val w = mem.passes / (mem.passes + 1.0)
+            val f = if (baseOnly) 1.0 else speedModel.dayFactorForSurface(seg.surface)
+            v = (w * mem.speedMs * f + (1.0 - w) * v).coerceAtLeast(0.5)
+        }
+        return SegmentSpeed(v, p.fromFallback, mem != null, phys != null)
     }
 }

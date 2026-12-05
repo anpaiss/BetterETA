@@ -231,6 +231,8 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
     private var sampleTickCounter = 0
 
     companion object {
+        /** How often [RouteTimes.live] is worked out again during a ride. */
+        private const val ROUTE_TIMES_EVERY_MS = 20_000L
         /** Istanza viva del servizio, per la schermata dell'app (stesso processo). */
         @Volatile var instance: BetterEtaExtension? = null
 
@@ -579,6 +581,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                 surfacesApplied = false
                 extensionScope.launch {
                     pipeline.setRoute(waypoints)
+                    RouteTimes.clear()
                     val segCount = pipeline.remainingSegments().size
                     if (waypoints.isNotEmpty()) {
                         logger.log("ROUTE", "Pipeline: ${waypoints.size} wp → $segCount segmenti")
@@ -1074,6 +1077,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
 
                     val primary       = etaEngine.computeBreakdown(remainingSegs)
                     val shadow        = shadowEngine.computeBreakdown(remainingSegs)
+                    publishRouteTimes(remainingSegs)
                     val remainingSec  = primary.seconds
                     val remainDistM   = remainingSegs.sumOf { it.distanceM }
 
@@ -2156,8 +2160,27 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         return Plan(bd.seconds, distM, elevM, uncSec, bd.memoryDistanceShare, bd.fallbackDistanceShare)
     }
 
+    /** [RouteTimes], at most every [ROUTE_TIMES_EVERY_MS] during the ride; the base once per route, if the plan did not. */
+    private var routeTimesAt = 0L
+    private suspend fun publishRouteTimes(remainingSegs: List<RouteSegment>) {
+        val now = System.currentTimeMillis()
+        if (now - routeTimesAt < ROUTE_TIMES_EVERY_MS || remainingSegs.isEmpty()) return
+        routeTimesAt = now
+        val along = pipeline.distanceAlongRouteM()
+        if (RouteTimes.base == null) publishBaseTimes(pipeline.remainingSegmentsFrom(0.0))
+        val tl = etaEngine.timeline(remainingSegs)
+        RouteTimes.live = RouteTimes.Data(RouteTimes.base?.routeM ?: (along + tl.endsM.last()), along, now, tl.endsM, tl.seconds)
+    }
+
+    private fun publishBaseTimes(segs: List<RouteSegment>) {
+        if (segs.isEmpty()) return
+        val tl = etaEngine.timeline(segs, baseOnly = true)
+        RouteTimes.base = RouteTimes.Data(tl.endsM.last(), 0.0, System.currentTimeMillis(), tl.endsM, tl.seconds)
+    }
+
     private suspend fun publishPlan() {
         val p = planNumbers()
+        publishBaseTimes(pipeline.remainingSegmentsFrom(0.0))
         if (p == null) {
             etaState.value = EtaState(hasRoute = true, status = "Plan")
             return
