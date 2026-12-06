@@ -11,6 +11,19 @@
 
 An arrival time for the Hammerhead Karoo that learns how **you** ride. Instead of dividing the distance left by an average speed, BetterETA looks at every stretch of the route still ahead, asks "how fast do I usually ride a climb like this, on a surface like this?" and adds up the answers. It learns from the rides already stored on your Karoo, keeps learning on every ride, and adapts to the shape you are in today.
 
+## What's new in the next version (not released yet)
+
+- **Miles, feet and mph** when the Karoo's profile is set to imperial: the plan popup, Way Home, To Far Point and the app. A change in the profile shows at once.
+- **12-hour clock**: in the Karoo style AM/PM is drawn small next to the time, so the digits keep the size of the other fields ([issue #2](../../issues/2)).
+- **Fixes**
+  - Way Home in the last minute and a half before dusk no longer says there are hours of daylight left.
+  - A dropped and restored connection to the Karoo no longer doubles the work in the background.
+  - Changing route while the surfaces are being looked up no longer applies the old route's surfaces to the new one.
+  - Way Home's alerts sound again on every new ride, not only on the first one after a restart.
+  - A GPS jump (a tunnel, tree cover) can no longer stop the way back from being computed.
+  - Stretches outside your offline maps get their surface from OpenStreetMap instead of staying unknown.
+  - The learned speeds and the surface cache survive a Karoo switched off while saving.
+
 ## What's new in 1.1
 
 - **The plan, before you start.** Open a route and a popup says how long it should take you, with distance, climbing and the uncertainty; until the ride starts the fields show the same number as "PLAN". See [Data fields](#data-fields).
