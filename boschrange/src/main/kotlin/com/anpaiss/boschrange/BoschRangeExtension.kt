@@ -144,6 +144,9 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         private const val LIVE_START_MAX_WH    = 5.0              // a first bike % with less mechanical Wh than this is still the start
         @Volatile var instance: BoschRangeExtension? = null
         const val BOSCH_DATA_PACKAGE = "com.anpaiss.boschdata"
+        /** KarooSim's Forecast: the battery at arrival on routes it put in [PLAN_DIR] ([planRoutes]). */
+        const val PLAN_ACTION = "com.anpaiss.boschrange.PLAN"
+        const val PLAN_DIR = "plan"
         /** The battery stream of the BoschData extension: Streaming = bike on and talking, NotAvailable = bike off. */
         val BIKE_BATTERY_STREAM = DataType.dataTypeId("bosch-data", "bike_battery")
         val BIKE_POWER_STREAM   = DataType.dataTypeId("bosch-data", "bike_power")
@@ -169,6 +172,9 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         surfaceClassifier = SurfaceClassifier(applicationContext, logger, MapsforgeSurfaceSource(applicationContext, logger))
         simState = KarooSimState(applicationContext, scope)
         simState.start()
+        // Exported (KarooSim sends it with adb): it only reads route files from our own folder and writes a report there
+        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(planReceiver, android.content.IntentFilter(PLAN_ACTION), RECEIVER_EXPORTED)
+        else registerReceiver(planReceiver, android.content.IntentFilter(PLAN_ACTION))
         instance = this
 
         runCatching {
@@ -741,6 +747,71 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         val nowPct = r?.estimatedPct() ?: planningPct.toDouble()
         forecast = RangeForecast.forecast(segments, energy, nowPct, capacity, s, prefs.alertThresholdPct,
             historyRelError, RangeForecast.whPerClimbM(r, s))
+        if (r == null) forecast?.let { logPlan(it, s, capacity) }
+    }
+
+    private val planReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+            val id = i.getStringExtra("id") ?: return
+            val count = i.getIntExtra("count", 0)
+            val startPct = i.getIntExtra("start", 100)
+            scope.launch { planRoutes(id, count, startPct) }
+        }
+    }
+
+    /**
+     * KarooSim's Forecast of the recent routes (Andrea, 6/12/2026): for each route file `<id>_<n>.txt` in [PLAN_DIR]
+     * (name, polyline, elevation: the Karoo's own route), the battery at arrival from [startPct], with the route's
+     * surfaces and the s of the settings, as the field plans it before a ride. Report in `plan.txt`, written after
+     * every route: `id=`, `total=`, `done=`, then `route=n|arrival %|± %|battery Wh`.
+     */
+    private suspend fun planRoutes(id: String, count: Int, startPct: Int) {
+        val dir = java.io.File(getExternalFilesDir(null), PLAN_DIR)
+        val out = java.io.File(dir, "plan.txt")
+        val rows = ArrayList<String>()
+        val s = prefs.sCoefficient
+        val capacity = Prefs.capacityWh(false)
+        fun write(done: Int) = runCatching {
+            val tmp = java.io.File(dir, "plan.tmp")
+            tmp.writeText("id=$id\ntotal=$count\ndone=$done\nstart=$startPct\n" + rows.joinToString("") { "$it\n" })
+            tmp.renameTo(out)
+        }
+        write(0)
+        for (n in 0 until count) {
+            val f = java.io.File(dir, "${id}_$n.txt")
+            runCatching {
+                val lines = f.readLines()
+                val coords = PolylineDecoder.decodeLatLng(lines[1])
+                val elevs = interpolateElevations(coords, PolylineDecoder.decodeDistanceElevation(lines[2]))
+                val wps = coords.mapIndexed { k, c -> RouteWaypoint(c.first, c.second, elevs[k]) }
+                val p = SegmentPipeline()
+                p.setRoute(wps)
+                surfaceClassifier.classify(wps)?.let { p.applySurfaces(it.surfaces, it.wayKeys) }
+                val f0 = RangeForecast.forecast(p.remainingSegmentsFrom(0.0), energy, startPct.toDouble(), capacity, s,
+                    prefs.alertThresholdPct, historyRelError, RangeForecast.DEFAULT_WH_PER_CLIMB_M)
+                rows += String.format(java.util.Locale.ROOT, "route=%d|%.1f|%.1f|%.0f", n, f0.arrivalPct, f0.halfBandPct, f0.remainingWhMech * s)
+                logger.log("PLAN ", String.format(java.util.Locale.ROOT, "KarooSim %d/%d '%s': arrivo %.0f %% ± %.0f da %d %%",
+                    n + 1, count, lines[0].trim(), f0.arrivalPct, f0.halfBandPct, startPct))
+            }.onFailure { logger.logError("PLAN ", "KarooSim: percorso $n non letto", it) }
+            f.delete()
+            write(n + 1)
+        }
+    }
+
+    /** The last plan written ([logPlan]): the same one is not written again at every update. */
+    private var lastPlanLog = ""
+
+    /**
+     * Before the ride, the forecast for the whole route, in the log: KarooSim's Forecast reads the last one
+     * ("[PLAN ] 'name': ...", Andrea 6/12/2026), with the route's own surfaces, as the field shows it.
+     */
+    private fun logPlan(f: RangeForecast.Result, s: Double, capacity: Double) {
+        val line = String.format(java.util.Locale.ROOT, "'%s': partenza %.0f %% → arrivo %.0f %% ± %.0f, %.1f km, D+ %.0f m, " +
+            "%.0f Wh mecc × s %.2f = %.0f Wh di %.0f", routeName, f.nowPct, f.arrivalPct, f.halfBandPct, f.remainingKm,
+            f.remainingAscentM, f.remainingWhMech, s, f.remainingWhMech * s, capacity)
+        if (line == lastPlanLog) return
+        lastPlanLog = line
+        logger.log("PLAN ", line)
     }
 
     /** One in-ride alert per ride when the predicted arrival drops below the threshold of the settings. */
@@ -817,6 +888,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(planReceiver) }
         startPopupJob?.cancel()
         tickerJob?.cancel()
         consumerIds.forEach { karooSystem.removeConsumer(it) }
