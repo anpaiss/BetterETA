@@ -95,7 +95,7 @@ class WayHomeDataType(
         val source: Flow<WayHomeState> = if (config.preview) flowOf(WayHomeState.sample()) else wayHomeState
         scope.launch {
             emitter.onNext(UpdateGraphicConfig(showHeader = false))
-            combine(source, prefs.styleFlow()) { state, style ->
+            combine(source, prefs.styleFlow(), Units.flow) { state, style, _ ->
                 Triple(if (minutesLeft) MINUTES_LABEL else formatLabel(context, state),
                     if (minutesLeft) leftSec(state)?.let { signedMinutes(it) } ?: "--" else formatValue(state), style)
             }

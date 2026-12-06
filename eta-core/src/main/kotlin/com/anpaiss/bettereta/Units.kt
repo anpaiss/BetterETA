@@ -12,6 +12,9 @@ object Units {
     @Volatile var imperialDistance = false
     @Volatile var imperialElevation = false
 
+    /** (distance, elevation) imperial, for the views to draw again at once when the rider changes them (Gemini 14.A.1). */
+    val flow = kotlinx.coroutines.flow.MutableStateFlow(false to false)
+
     private const val M_TO_FT = 3.28084
     private const val M_PER_MI = 1609.344
     private const val MS_TO_MPH = 2.236936
@@ -20,6 +23,7 @@ object Units {
     fun set(distance: Boolean, elevation: Boolean): Boolean {
         val changed = distance != imperialDistance || elevation != imperialElevation
         imperialDistance = distance; imperialElevation = elevation
+        flow.value = distance to elevation
         return changed
     }
 
