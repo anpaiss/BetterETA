@@ -59,7 +59,7 @@ class RangePageDataType(
     override fun startStream(emitter: Emitter<StreamState>) {
         val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         scope.launch {
-            state.map { Math.round(it.estimatedPct).toDouble() }.distinctUntilChanged().collect { pct ->
+            state.map { Math.round(it.shownPct).toDouble() }.distinctUntilChanged().collect { pct ->
                 emitter.onNext(StreamState.Streaming(DataPoint(dataTypeId, mapOf(DataType.Field.SINGLE to pct))))
             }
         }
@@ -125,7 +125,7 @@ class RangePageDataType(
             val off = Cell("", "--")
             return Page(Cell("BOSCHRANGE", "OFF"), off, off, off, off, "disabled in the app")
         }
-        val now = if (s.rideOpen) s.estimatedPct else s.planningPct.toDouble()
+        val now = if (s.rideOpen) s.shownPct else s.planningPct.toDouble()
         val arrival = s.arrivalPct
         val cal = if (s.historyValid < RangeForecast.CALIBRATION_RIDES) "CAL ${s.historyValid}/${RangeForecast.CALIBRATION_RIDES}" else "calibrated"
         val a = when {

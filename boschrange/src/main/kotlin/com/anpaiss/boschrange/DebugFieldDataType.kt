@@ -77,7 +77,14 @@ data class DebugState(
     val historyRides: Int = 0,
     val historyValid: Int = 0,
     val historyComparable: Int = 0,
-)
+) {
+    /**
+     * The battery % the fields show: the bike's own while BoschData sends it, the model's estimate
+     * otherwise. The estimate restarts from the bike's integer at every change and runs a step
+     * ahead of it, so it showed 73 while the bike still showed 74 (Andrea, 21/11).
+     */
+    val shownPct: Double get() = if (bikeConnected && liveSoc >= 0) liveSoc.toDouble() else estimatedPct
+}
 
 /** The big line and the label/value rows of a full-page field. */
 data class PageContent(val big: String, val rows: List<Pair<String, String>>)

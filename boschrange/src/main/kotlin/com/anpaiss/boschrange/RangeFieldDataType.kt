@@ -121,7 +121,7 @@ class RangeFieldDataType(
             Kind.EXTRA_CLIMB -> if (narrow) "EXTRA CLIMB" else "EXTRA CLIMB POSSIBLE"
         }
         if (!s.enabled && !s.rideOpen) return Face(caption, "OFF", "boschRange off", Tone.NEUTRAL)
-        val now = if (s.rideOpen) s.estimatedPct else s.planningPct.toDouble()
+        val now = if (s.rideOpen) s.shownPct else s.planningPct.toDouble()
         val arrival = s.arrivalPct
         return when (kind) {
             Kind.COMPACT -> when {
