@@ -884,7 +884,8 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         val capacity = prefs.plannedCapacityWh
         fun write(done: Int) = runCatching {
             val tmp = java.io.File(dir, "plan.tmp")
-            tmp.writeText("id=$id\ntotal=$count\ndone=$done\nstart=$startPct\n" + (temp?.let { "temp=$it\n" } ?: "") +
+            // capacity=: the battery the rows are for, so KarooSim shows them with or without the PowerMore
+            tmp.writeText("id=$id\ntotal=$count\ndone=$done\nstart=$startPct\ncapacity=${capacity.toInt()}\n" + (temp?.let { "temp=$it\n" } ?: "") +
                 String.format(java.util.Locale.ROOT, "s=%.3f\n", s) + rows.joinToString("") { "$it\n" })
             tmp.renameTo(out)
         }
