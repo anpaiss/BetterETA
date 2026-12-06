@@ -62,6 +62,12 @@ class MtaPopupController(
         handler.post { removeCurrent() }
     }
 
+    /** The service or the screen is gone: the popup off, the turn given back and its receiver off (Gemini 13.A.4). */
+    fun close() {
+        handler.post { removeCurrent() }
+        turn.close()
+    }
+
     private fun showOnMain(hour: Int, minute: Int) {
         if (!canShow()) { turn.done(); return }
         removeView()

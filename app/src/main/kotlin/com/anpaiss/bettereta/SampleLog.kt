@@ -135,6 +135,8 @@ class SampleLog(context: Context) {
         val mtaMarginS: Long? = null,
     )
 
+    private lateinit var writer: kotlinx.coroutines.Job
+
     init {
         val dir = if (Build.VERSION.SDK_INT >= 29) {
             context.getExternalFilesDir(null) ?: context.filesDir
@@ -142,7 +144,7 @@ class SampleLog(context: Context) {
             context.filesDir
         }
         file = File(dir, "better_eta_samples.csv")
-        startWriter()
+        writer = startWriter()
     }
 
     /** Absolute path, so the human log can point at it. */
@@ -164,8 +166,10 @@ class SampleLog(context: Context) {
 
     fun record(row: Row) = enqueue(toCsv(row))
 
+    /** The lines still queued written first (up to 2 s), then the writer stopped (Gemini 13.A.11). */
     fun close() {
         channel.close()
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(2_000L) { writer.join() } }
         scope.cancel()
     }
 

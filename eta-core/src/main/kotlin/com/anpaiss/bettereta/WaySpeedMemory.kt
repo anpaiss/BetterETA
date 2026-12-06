@@ -84,16 +84,15 @@ class WaySpeedMemory(private val maxEntries: Int = MAX_ENTRIES) {
         entries.clear()
         val lines = text.lineSequence().iterator()
         if (!lines.hasNext() || lines.next().trim() != HEADER) return
-        runCatching {
-            for (raw in lines) {
-                val line = raw.trim()
-                if (!line.startsWith("K ")) continue
-                val p = line.split(' ', limit = 5)
-                val speeds = p.getOrNull(4).orEmpty().split(';').filter { it.isNotBlank() }.map { it.toDouble() }
-                if (speeds.isEmpty()) continue
-                entries[p[1].toLong()] = Entry(ArrayDeque(speeds.takeLast(KEEP_PASSES)), p[2].toInt(), p[3].toLong())
-            }
-        }.onFailure { entries.clear() }
+        // A bad line (a file cut short) is skipped, not the whole memory (Gemini 13.A.10)
+        for (raw in lines) runCatching {
+            val line = raw.trim()
+            if (!line.startsWith("K ")) return@runCatching
+            val p = line.split(' ', limit = 5)
+            val speeds = p.getOrNull(4).orEmpty().split(';').filter { it.isNotBlank() }.map { it.toDouble() }
+            if (speeds.isEmpty()) return@runCatching
+            entries[p[1].toLong()] = Entry(ArrayDeque(speeds.takeLast(KEEP_PASSES)), p[2].toInt(), p[3].toLong())
+        }
     }
 
     private fun evictOldest() {

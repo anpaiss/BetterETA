@@ -88,7 +88,7 @@ val generateManifest by tasks.registering {
     inputs.property("notes", notes)
     outputs.file(out)
     doLast {
-        fun q(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+        fun q(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""
         val screenshots = listOf("top-and-way-home.png", "plan-popup.png", "app-home.png", "app-model.png", "switches_mta_set.png")
             .joinToString(", ") { q("https://raw.githubusercontent.com/anpaiss/BetterETA/v$version/docs/$it") }
         out.asFile.writeText(

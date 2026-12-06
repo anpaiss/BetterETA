@@ -152,6 +152,9 @@ class ReturnTrack(
         candRun = if (candIdx >= 0 && abs(j - candIdx) <= 3) candRun + 1 else 1
         candIdx = j
         if (candRun < rejoinConfirm) return true
+        // j among the very points to drop (a GPS jump made one step longer than rejoinMinBehindM): no loop to close,
+        // and cutting after j would run past the end (Gemini 13.A.8)
+        if (j >= spine.size - candRun) { candIdx = -1; candRun = 0; return true }
         // The last candRun points all sat on the spine near j: they are the
         // closing of a loop, not new ground. Drop them and follow from j.
         val cutFromM = spine[j].cumM

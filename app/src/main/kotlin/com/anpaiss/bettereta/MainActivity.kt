@@ -25,7 +25,6 @@ import androidx.appcompat.app.AppCompatActivity
  */
 class MainActivity : AppCompatActivity() {
 
-    private val bucketLabels = listOf("Descent", "Gentle descent", "Flat", "Climb", "Steep", "Wall")
 
     private lateinit var prefs: Prefs
     private val styleValues = EtaStyle.values()
@@ -87,8 +86,13 @@ class MainActivity : AppCompatActivity() {
                 .setMessage("The speed model, the per-way memory and the comparison history go back to how they were before that ride, and its FIT file will never be imported. This cannot be undone.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Don't count it") { _, _ ->
-                    findViewById<TextView>(R.id.tv_history_status).text = "Ride history: " + ext.excludeLastRide()
-                    renderLastRide()
+                    // Files and the model reloaded: not on the main thread (Gemini 13.A.5)
+                    val status = findViewById<TextView>(R.id.tv_history_status)
+                    status.text = "Ride history: working…"
+                    Thread {
+                        val r = ext.excludeLastRide()
+                        runOnUiThread { if (!isDestroyed) { status.text = "Ride history: $r"; renderLastRide() } }
+                    }.start()
                 }
                 .show()
         }
@@ -124,11 +128,13 @@ class MainActivity : AppCompatActivity() {
             val logger = BetterEtaLogger.shared ?: BetterEtaLogger(this, announce = false)
             window.decorView.postDelayed({ show(logger) }, 3_000L)
         }
+        // One of each for the screen, closed with it: a new one at each tap left its receiver behind (Gemini 13.A.4)
         testPopup(R.id.btn_test_popup_mta) { logger ->
-            MtaPopupController(applicationContext, logger, onSet = { _, _ -> }, onDismiss = {}).show(17, 30)
+            (testMta ?: MtaPopupController(applicationContext, logger, onSet = { _, _ -> }, onDismiss = {}).also { testMta = it }).show(17, 30)
         }
         testPopup(R.id.btn_test_popup_plan) { logger ->
-            PlanPopupController(applicationContext, logger).show("2:47", "Sample route (test)", listOf("33.5 km", "1235 m D+", "± 9 min"))
+            (testPlan ?: PlanPopupController(applicationContext, logger).also { testPlan = it })
+                .show("2:47", "Sample route (test)", listOf("33.5 km", "1235 m D+", "± 9 min"))
         }
     }
 
@@ -219,6 +225,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     // onResume così i dati si aggiornano riaprendo la schermata dopo un'uscita.
+    private var testMta: MtaPopupController? = null
+    private var testPlan: PlanPopupController? = null
+
+    override fun onDestroy() {
+        testMta?.close(); testMta = null
+        testPlan?.close(); testPlan = null
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
         renderModel()
@@ -307,7 +322,7 @@ class MainActivity : AppCompatActivity() {
                     "${f.name}: ERROR ${e::class.simpleName}: ${e.message}"
                 }
             }
-            runOnUiThread { tv.text = "Offline maps:" + (10).toChar() + lines.joinToString((10).toChar().toString()) }
+            runOnUiThread { if (!isDestroyed) tv.text = "Offline maps:" + (10).toChar() + lines.joinToString((10).toChar().toString()) }
         }.start()
     }
 

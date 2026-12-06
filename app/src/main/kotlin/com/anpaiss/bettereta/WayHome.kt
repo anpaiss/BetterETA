@@ -179,6 +179,9 @@ class WayHomeAlertGate(private val leadSec: Long) {
         return out
     }
 
+    /** A new ride: every alert armed again. */
+    fun reset() = fired.clear()
+
     private fun fire(a: WayHomeAlertGate.Alert, out: MutableList<Alert>) {
         if (fired.add(a)) out += a
     }

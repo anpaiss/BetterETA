@@ -176,21 +176,20 @@ class SurfaceWayStore(private val maxWayPoints: Int = MAX_WAY_POINTS) {
                 if (open) store.batches.addLast(Batch(time, runs, ways))
                 runs = mutableListOf(); ways = mutableListOf(); open = false
             }
-            runCatching {
-                for (raw in lines) {
-                    val line = raw.trim()
-                    when {
-                        line.startsWith("B ") -> { flush(); time = line.substring(2).toLong(); open = true }
-                        line.startsWith("R ") -> runs.add(decodePoints(line.substring(2)))
-                        line.startsWith("W ") -> {
-                            val p = line.split(' ', limit = 4)
-                            val pts = decodePoints(p[3])
-                            if (pts.isNotEmpty()) ways.add(OsmWay(p[1].toLong(), surfaceOf(p[2]), pts))
-                        }
+            // A bad line (a file cut short) is skipped, not the whole cache (Gemini 13.A.10)
+            for (raw in lines) runCatching {
+                val line = raw.trim()
+                when {
+                    line.startsWith("B ") -> { flush(); time = line.substring(2).toLong(); open = true }
+                    line.startsWith("R ") -> runs.add(decodePoints(line.substring(2)))
+                    line.startsWith("W ") -> {
+                        val p = line.split(' ', limit = 4)
+                        val pts = decodePoints(p[3])
+                        if (pts.isNotEmpty()) ways.add(OsmWay(p[1].toLong(), surfaceOf(p[2]), pts))
                     }
                 }
-                flush()
-            }.onFailure { store.batches.clear() }
+            }
+            flush()
             return store
         }
 

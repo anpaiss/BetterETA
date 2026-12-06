@@ -129,7 +129,7 @@ class WayHomeDataType(
         val home = "HOME " + time(context, s.arrivalEpochMs)
         return when {
             s.following -> "BACK\n$home"
-            s.allowanceSec != null -> "$home\nturn by " + time(context, System.currentTimeMillis() + s.allowanceSec * 1000L)
+            s.allowanceSec != null -> "$home\nturn by " + time(context, s.arrivalEpochMs - s.returnSec * 1000L + s.allowanceSec * 1000L)
             else -> "$home\n%.1f km".format(s.returnDistM / 1000.0)
         }
     }
@@ -143,10 +143,9 @@ class WayHomeDataType(
         }
     }
 
-    private fun signedMinutes(sec: Long): String {
-        val m = sec / 60L
-        return if (m < 0) "${m}m" else "${m}m"
-    }
+    // Whole minutes down: 59 s past the limit is -1m, not 0m (Gemini 13.B.4). "Turn by" above counts from the
+    // estimate's moment (arrival - return), not from now: it drifted up to 30 s between recomputes
+    private fun signedMinutes(sec: Long): String = "${Math.floorDiv(sec, 60L)}m"
 
     private fun hoursMinutes(sec: Long): String {
         val m = sec / 60L

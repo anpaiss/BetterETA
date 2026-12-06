@@ -49,6 +49,8 @@ object FitRecordReader {
                 // Header compresso: dati con tipo locale nei bit 5-6, offset tempo nei bit 0-4
                 val local = (h shr 5) and 0x3
                 val def = defs[local] ?: return out
+                // A file cut short: the records read so far, not an exception (Gemini 13.A.12)
+                if (i + def.dataSize > end) break
                 val offset = (h and 0x1f).toLong()
                 lastTimeS = (lastTimeS and 0x1f.inv().toLong()) + offset + (if (offset < (lastTimeS and 0x1f)) 32 else 0)
                 if (def.globalNum == MSG_RECORD) out.add(parseRecord(bytes, i, def, lastTimeS))
@@ -63,6 +65,7 @@ object FitRecordReader {
                 val global = u16(bytes, i + 2, little).toInt()
                 val nFields = bytes[i + 4].toInt() and 0xff
                 var p = i + 5
+                if (p + nFields * 3 > end) break
                 val fields = ArrayList<FieldDef>(nFields)
                 repeat(nFields) {
                     fields.add(FieldDef(bytes[p].toInt() and 0xff, bytes[p + 1].toInt() and 0xff, bytes[p + 2].toInt() and 0xff))
@@ -70,8 +73,10 @@ object FitRecordReader {
                 }
                 var devBytes = 0
                 if (h and 0x20 != 0) {
+                    if (p >= end) break
                     val nDev = bytes[p].toInt() and 0xff
                     p++
+                    if (p + nDev * 3 > end) break
                     repeat(nDev) { devBytes += bytes[p + 1].toInt() and 0xff; p += 3 }
                 }
                 defs[local] = MsgDef(global, little, fields, devBytes)

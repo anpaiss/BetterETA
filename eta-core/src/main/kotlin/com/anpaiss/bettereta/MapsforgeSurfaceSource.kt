@@ -28,7 +28,9 @@ class MapsforgeSurfaceSource(
     private val logger: RideLogger,
     private val mapsDir: File = File(Environment.getExternalStorageDirectory(), "offline/maps"),
 ) {
-    class Fetch(val ways: List<OsmWay>, val tiles: Int, val files: Int, val millis: Long, val tagKeys: Set<String> = emptySet()) {
+    /** [covered]: for each chain asked, whether the maps cover all of it (a route leaving the map's country: not). */
+    class Fetch(val ways: List<OsmWay>, val tiles: Int, val files: Int, val millis: Long, val tagKeys: Set<String> = emptySet(),
+                val covered: List<Boolean> = emptyList()) {
         /** "12 paved, 7 gravel, 3 trail" — quante way per classe, per log e prova. */
         fun classCounts(): String = Surface.entries.filter { it != Surface.UNKNOWN }
             .joinToString(", ") { s -> "${ways.count { it.surface == s }} ${s.name.lowercase()}" }
@@ -73,6 +75,7 @@ class MapsforgeSurfaceSource(
         val tagKeys = java.util.TreeSet<String>()
         var filesUsed = 0
         var tilesRead = 0
+        val read = HashSet<SlippyTiles.Tile>()
         for (file in files) {
             var reader: MapFile? = null
             try {
@@ -85,6 +88,7 @@ class MapsforgeSurfaceSource(
                     val result = reader.readMapData(Tile(t.x, t.y, ZOOM.toByte(), TILE_SIZE)) ?: continue
                     usedThisFile = true
                     tilesRead++
+                    read.add(t)
                     for (w in result.ways) {
                         val tags = HashMap<String, String>(w.tags.size)
                         for (tag in w.tags) tags[tag.key] = tag.value
@@ -109,7 +113,8 @@ class MapsforgeSurfaceSource(
             logger.log("SURF ", "Mappe offline: nessun file copre la zona (${tiles.size} tile, ${files.size} file); uso Overpass")
             return null
         }
-        return Fetch(ways.values.toList(), tilesRead, filesUsed, System.currentTimeMillis() - t0, tagKeys)
+        val covered = chains.map { c -> c.all { (lat, lon) -> SlippyTiles.tileFor(lat, lon, ZOOM) in read } }
+        return Fetch(ways.values.toList(), tilesRead, filesUsed, System.currentTimeMillis() - t0, tagKeys, covered)
     }
 
     /**

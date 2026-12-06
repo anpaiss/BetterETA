@@ -21,10 +21,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -79,7 +81,15 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
     @Volatile private var civilDuskAtMs = 0L   // epoch ms from the Karoo's time-to-dusk stream, 0 = not published yet
     @Volatile private var sunsetAtMs = 0L
     private var wayHomeRecomputes = 0
-    private val sunLogged = HashSet<String>()
+    // Four stream consumers on Binder threads write these (Gemini 13.A.5)
+    private val sunLogged: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
+    @Volatile private var duskFromTimeTo = false
+    @Volatile private var sunsetFromTimeTo = false
+    /** A new ride: the ticker resets Way Home (single-threaded, on the ticker), not the RideState's Binder thread. */
+    @Volatile private var wayHomeResetPending = false
+    /** The route's coroutine (pipeline, surfaces): cancelled by the next route (Gemini 13.A.3). */
+    @Volatile private var routeJob: Job? = null
+    private var subscribed = false
 
     private val speedMsFlow  = MutableStateFlow(0.0)
     private val gradePctFlow = MutableStateFlow(0.0)
@@ -231,6 +241,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
     private var sampleTickCounter = 0
 
     companion object {
+        @Volatile private var crashHandlerSet = false
         /** How often [RouteTimes.live] is worked out again during a ride. */
         private const val ROUTE_TIMES_EVERY_MS = 20_000L
         /** Istanza viva del servizio, per la schermata dell'app (stesso processo). */
@@ -352,10 +363,14 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
 
         // Un crash non gestito finora non lasciava traccia nel file: registralo
         // prima di delegare all'handler di sistema (che uccide il processo)
-        val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, t ->
-            logger.logError("CRASH", "Eccezione non gestita su ${thread.name}", t)
-            prevHandler?.uncaughtException(thread, t)
+        // Once a process: a service created again wrapped the last handler, keeping its old logger (Gemini 13.B.5)
+        if (!crashHandlerSet) {
+            crashHandlerSet = true
+            val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, t ->
+                (BetterEtaLogger.shared ?: logger).logError("CRASH", "Eccezione non gestita su ${thread.name}", t)
+                prevHandler?.uncaughtException(thread, t)
+            }
         }
 
         // Carica il modello addestrato dalla sessione precedente
@@ -363,7 +378,10 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
 
         karooSystem = KarooSystemService(applicationContext)
 
-        karooSystem.connect { _ ->
+        karooSystem.connect { connected ->
+            // karoo-ext calls this again after a reconnect and registers the consumers again by itself: once, or 13
+            // consumers and a second ticker more at each reconnect (Gemini 13.A.2)
+            if (!connected || synchronized(consumerIds) { subscribed.also { subscribed = true } }) return@connect
 
             // ── Percorso attivo in tempo reale ────────────────────────────────────
             consumerIds += karooSystem.addConsumer(
@@ -483,6 +501,8 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                         val wps = lastWaypointsForSurfaces
                         if (wps != null) extensionScope.launch {
                             surfaceClassifier.classify(wps)?.let { r ->
+                                // another route meanwhile (a classify may take 45 s): not its surfaces
+                                if (lastWaypointsForSurfaces !== wps) return@launch
                                 pipeline.applySurfaces(r.surfaces, r.wayKeys)
                                 surfacesApplied = r.complete
                                 logger.log("SURF ", "Classificazione fondo al retry: " +
@@ -579,7 +599,8 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                 // Subito, non nella coroutine: il ticker passa prima e col flag della
                 // route precedente il popup del piano usciva senza aspettare il fondo
                 surfacesApplied = false
-                extensionScope.launch {
+                routeJob?.cancel()
+                routeJob = extensionScope.launch {
                     pipeline.setRoute(waypoints)
                     RouteTimes.clear()
                     val segCount = pipeline.remainingSegments().size
@@ -594,8 +615,12 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                     surfacesApplied = false
                     lastWaypointsForSurfaces = waypoints
                     surfaceClassifier.classify(waypoints)?.let { r ->
+                        // Another route loaded while this one was classified: its surfaces are not for that one
+                        if (lastRoutePolyline != polyline) { logger.log("SURF ", "Fondo di una route non più attiva: scartato"); return@launch }
                         pipeline.applySurfaces(r.surfaces, r.wayKeys)
                         surfacesApplied = r.complete
+                        // RideSafe's base times, worked out before the surfaces came: again, with them (Gemini 13.B.1)
+                        RouteTimes.clear()
                         logger.log("SURF ", "Segmenti riclassificati col fondo: " +
                             "${pipeline.remainingSegments().size} rimanenti" +
                             if (r.complete) "" else " (parziale, si ritenta alla prossima riemissione)")
@@ -681,8 +706,9 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                     if (sunLogged.add(label)) logger.log("HOME ", "$label: primo valore raw=$raw → tra ${(at - System.currentTimeMillis()) / 60_000} min")
                     store(at)
                 }
-            // time-to-event: milliseconds like TIME_TO_DESTINATION, seconds when it fits in a day
-            val fromNow = { raw: Double -> System.currentTimeMillis() + if (raw <= 86_400.0) (raw * 1000).toLong() else raw.toLong() }
+            // time-to-event: milliseconds, like TIME_TO_DESTINATION (the rides' logs: raw=1.02E7 → 170 min). Not "seconds
+            // when it fits in a day": in the last 86 s before dusk the value became 16 hours, and after it -16 h (Gemini 13.A.1)
+            val fromNow = { raw: Double -> System.currentTimeMillis() + raw.toLong() }
             // time of the event: epoch ms, or ms / s since local midnight
             val atTime = { raw: Double ->
                 when {
@@ -693,8 +719,6 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                     }
                 }
             }
-            var duskFromTimeTo = false
-            var sunsetFromTimeTo = false
             consumerIds += sunConsumer(DataType.Type.TIME_TO_CIVIL_DUSK, DataType.Field.TIME_TO_CIVIL_DUSK, "TIME_TO_CIVIL_DUSK", fromNow) { duskFromTimeTo = true; civilDuskAtMs = it }
             consumerIds += sunConsumer(DataType.Type.TIME_TO_SUNSET, DataType.Field.TIME_TO_SUNSET, "TIME_TO_SUNSET", fromNow) { sunsetFromTimeTo = true; sunsetAtMs = it }
             // fallback: the time of the event itself, used only while the time-to stream is silent
@@ -768,7 +792,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                             snapshotForNewRide(liveRideStartMs)
                         }
                         clearMta()   // l'MTA vale per un giro: il prossimo lo chiede da capo
-                        wayHome.reset()
+                        wayHomeResetPending = true   // by the ticker, with the alerts (Gemini 13.A.5, 13.A.7)
                         wayHomeState.value = WayHomeState()
                         logger.log("RIDE ", "Avviata (nuovo giro) — base preservata, fattore di giornata a 1.00")
                     } else {
@@ -1203,14 +1227,15 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
     override fun onDestroy() {
         logger.log("SYS  ", "=== BetterETA fermato ===")
         instance = null
-        mtaPopup.hide()
-        planPopup.hide()
+        mtaPopup.close()
+        planPopup.close()
+        // The ticker stopped first: it must not move the pass or the model while they are saved (Gemini 13.A.5)
+        runBlocking { withTimeoutOrNull(2_000L) { tickerJob?.cancelAndJoin() } }
+        tickerJob = null
         closeWayPass()
         simGuard.learn { saveModel() }
         simState.stop()
         sampleLog.close()
-        tickerJob?.cancel()
-        tickerJob = null
         extensionScope.cancel()
         consumerIds.forEach { karooSystem.removeConsumer(it) }
         consumerIds.clear()
@@ -1617,7 +1642,10 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
      * se abbastanza lungo, la velocità media divisa per il fattore di giornata
      * finisce nella memoria: è la velocità "di base" su quel tratto.
      */
-    private fun trackWayPass(key: Long, moving: Boolean, speedMs: Double, tickSec: Double, surface: Surface) {
+    // The pass is moved by the ticker and closed from the ride state, the navigation and the app: under this lock (Gemini 13.A.5)
+    private val passLock = Any()
+
+    private fun trackWayPass(key: Long, moving: Boolean, speedMs: Double, tickSec: Double, surface: Surface) = synchronized(passLock) {
         if (key != passKey) {
             closeWayPass()
             passKey = key
@@ -1629,7 +1657,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         }
     }
 
-    private fun closeWayPass() {
+    private fun closeWayPass() = synchronized(passLock) {
         val key = passKey
         if (key != 0L && simGuard.learning && passDistM >= WAY_PASS_MIN_M && passSec >= WAY_PASS_MIN_SEC) {
             val speed  = passDistM / passSec
@@ -1661,7 +1689,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
     }
 
     /** Butta il passaggio in corso senza registrarlo: la posizione era sbagliata. */
-    private fun discardWayPass() {
+    private fun discardWayPass() = synchronized(passLock) {
         passKey   = 0L
         passDistM = 0.0
         passSec   = 0.0
@@ -1711,13 +1739,13 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         closeWayPass()
         restorePrefs(PREFS_NAME, snap.model)
         restorePrefs(RESULTS_PREFS, snap.results)
-        runCatching { wayMemoryFile().writeText(snap.wayMemory) }
+        runCatching { AtomicText.write(wayMemoryFile(), snap.wayMemory) }
             .onFailure { logger.logError("RIDE ", "Ripristino memoria tratti fallito", it) }
         loadWayMemory()
         runCatching {
             val list = importedListFile()
             val imported = snap.importedFits
-            if (imported != null) list.writeText(imported) else list.delete()
+            if (imported != null) AtomicText.write(list, imported) else list.delete()
         }.onFailure { logger.logError("RIDE ", "Ripristino elenco FIT fallito", it) }
         speedModel.reset(); physicsModel.reset()   // loadModel non azzera se la foto era senza modello
         loadModel()
@@ -1772,7 +1800,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
     }
 
     private fun saveWayMemory() {
-        runCatching { wayMemoryFile().writeText(wayMemory.serialize()) }
+        runCatching { AtomicText.write(wayMemoryFile(), wayMemory.serialize()) }
             .onFailure { logger.logError("WAY  ", "Salvataggio memoria tratti fallito", it) }
     }
 
@@ -1922,8 +1950,11 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         extensionScope.launch {
             if (!pipeline.hasRoute()) return@launch
             val routeHash = lastRoutePolyline.hashCode()
-            if (routeHash == 0 || mtaAskedRouteHash == routeHash) return@launch
-            mtaAskedRouteHash  = routeHash
+            // Check and set together: the ride state and the route's coroutine may both get here (Gemini 13.A.6)
+            val ask = synchronized(mtaAskLock) {
+                (routeHash != 0 && mtaAskedRouteHash != routeHash).also { if (it) mtaAskedRouteHash = routeHash }
+            }
+            if (!ask) return@launch
             prefs.mtaRouteHash = routeHash
             prefs.mtaAskedAtMs = System.currentTimeMillis()
             if (!mtaPopup.canShow()) {
@@ -1955,9 +1986,17 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                 logger.log("MTA  ", "Popup con MTA attuale preimpostato")
                 cal.get(java.util.Calendar.HOUR_OF_DAY) to cal.get(java.util.Calendar.MINUTE)
             } else ArrivalMargin.defaultPickerTime(System.currentTimeMillis(), remaining)
+            // Up to 3.5 min went by: still recording, on this route, with MTA on? (Gemini 13.A.6)
+            if (rideState !is RideState.Recording || !navActive || !prefs.mtaEnabled || lastRoutePolyline.hashCode() != routeHash) {
+                mtaAskPendingSinceMs = 0L
+                logger.log("MTA  ", "Popup non mostrato: giro fermo, route cambiata o MTA spento nell'attesa")
+                return@launch
+            }
             mtaPopup.show(h, m)
         }
     }
+
+    private val mtaAskLock = Any()
 
     // Il popup è un overlay muto e si chiude da solo in 45 s: il 10/10 Andrea
     // l'ha visto tardi. Tre note ascendenti, diverse dai bip del Karoo (e dal
@@ -2247,6 +2286,8 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
      * come from the loaded route when the rider is on it, else unknown.
      */
     private suspend fun wayHomeTick(tickSec: Double) {
+        // A new ride: the track and the alerts of the last one gone (an alert fired then stayed silent; Gemini 13.A.7)
+        if (wayHomeResetPending) { wayHomeResetPending = false; wayHome.reset(); wayHomeAlerts.reset() }
         val now = System.currentTimeMillis()
         val fresh = lastGpsUpdateMs > 0 && now - lastGpsUpdateMs <= GPS_TIMEOUT_MS
         val fix = if (fresh) locationFlow.value else null

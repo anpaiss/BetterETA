@@ -83,25 +83,32 @@ class SurfaceClassifier(
 
         // Corridoi = i waypoint reali dei tratti scoperti (per la copertura in
         // cache); a Overpass va la loro versione sottocampionata
-        val sinceFailMs = System.currentTimeMillis() - lastFetchFailMs
-        if (lastFetchFailMs > 0L && sinceFailMs < RETRY_BACKOFF_MS) {
-            logger.log("SURF ", "Overpass fallito ${sinceFailMs / 1000}s fa — ritento tra ${(RETRY_BACKOFF_MS - sinceFailMs) / 1000}s; " +
-                "${missing.size}/${waypoints.size} waypoint scoperti")
-            return if (match.coveredCount == 0) null else Result(match.surfaces, match.wayKeys, false)
-        }
+        var runs   = missingRuns(waypoints, missing)
+        var chains = runs.map { sampleChain(it) }
 
-        val runs   = missingRuns(waypoints, missing)
-        val chains = runs.map { sampleChain(it) }
-
-        // Prima le mappe offline del Karoo (nessuna rete), poi Overpass
+        // Prima le mappe offline del Karoo (nessuna rete), poi Overpass. Before Overpass's backoff: a failure of
+        // Overpass (off the maps) no longer kept the maps from being read for 5 min (Gemini 13.A.9)
         val offline = offlineMaps?.fetchWays(chains)
         if (offline != null) {
-            store.add(SurfaceWayStore.Batch(System.currentTimeMillis(), runs.map { r -> r.map { it.lat to it.lon } }, offline.ways))
+            // Only the stretches the maps cover are stored as asked: the rest (another country) goes to Overpass,
+            // not into the cache as "no ways there" for good (Gemini 13.A.9)
+            val inMaps = runs.indices.filter { offline.covered.getOrElse(it) { true } }
+            store.add(SurfaceWayStore.Batch(System.currentTimeMillis(), inMaps.map { k -> runs[k].map { it.lat to it.lon } }, offline.ways))
             saveStore(store)
             match = store.match(waypoints)
             logger.log("SURF ", "Fondo da mappe offline (${offline.ways.size} way [${offline.classCounts()}] da ${offline.tiles} tile in ${offline.files} file, " +
-                "${offline.millis}ms, per ${missing.size}/${waypoints.size} waypoint; cache ${store.wayCount} way): ${summary(match.surfaces, waypoints)}")
-            return Result(match.surfaces, match.wayKeys, true)
+                "${offline.millis}ms, per ${missing.size}/${waypoints.size} waypoint, ${inMaps.size}/${runs.size} tratti coperti; " +
+                "cache ${store.wayCount} way): ${summary(match.surfaces, waypoints)}")
+            if (inMaps.size == runs.size) return Result(match.surfaces, match.wayKeys, true)
+            val outside = runs.indices.filter { it !in inMaps }
+            runs = outside.map { runs[it] }; chains = outside.map { chains[it] }
+        }
+
+        val sinceFailMs = System.currentTimeMillis() - lastFetchFailMs
+        if (lastFetchFailMs > 0L && sinceFailMs < RETRY_BACKOFF_MS) {
+            logger.log("SURF ", "Overpass fallito ${sinceFailMs / 1000}s fa — ritento tra ${(RETRY_BACKOFF_MS - sinceFailMs) / 1000}s; " +
+                "${runs.size} tratti scoperti")
+            return if (match.coveredCount == 0) null else Result(match.surfaces, match.wayKeys, false)
         }
 
         val ways = try {
@@ -253,7 +260,7 @@ class SurfaceClassifier(
 
     private fun saveStore(store: SurfaceWayStore) {
         if (!autoSave) return
-        runCatching { cacheFile.writeText(store.serialize()) }
+        runCatching { AtomicText.write(cacheFile, store.serialize()) }
             .onFailure { logger.logError("SURF ", "Salvataggio cache fondo fallito", it) }
     }
 
@@ -262,7 +269,7 @@ class SurfaceClassifier(
     fun saveNow() {
         val s = store ?: return
         val t0 = System.currentTimeMillis()
-        runCatching { cacheFile.writeText(s.serialize()) }
+        runCatching { AtomicText.write(cacheFile, s.serialize()) }
             .onFailure { logger.logError("SURF ", "Salvataggio cache fondo fallito", it) }
         logger.log("SURF ", "Cache way salvata: ${s.wayCount} way, ${s.wayPointCount} punti, ${System.currentTimeMillis() - t0} ms")
     }
