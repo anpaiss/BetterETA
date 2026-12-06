@@ -96,8 +96,7 @@ class EtaFarthestDataType(
 
     private fun formatDistance(state: EtaState): String {
         if (!state.hasRoute || state.farthestPointDistanceM < 0.0) return state.status
-        val km = state.farthestPointDistanceM / 1000.0
-        val text = "%.1f".format(km)
+        val text = Units.km1Value(state.farthestPointDistanceM)   // km or mi, as the Karoo's profile
         // "~" indica che il GPS non è disponibile: la posizione è stima per dead reckoning
         return if (state.gpsStale || state.estimateApprox) "~$text" else text
     }

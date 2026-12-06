@@ -130,7 +130,7 @@ class WayHomeDataType(
         return when {
             s.following -> "BACK\n$home"
             s.allowanceSec != null -> "$home\nturn by " + time(context, s.arrivalEpochMs - s.returnSec * 1000L + s.allowanceSec * 1000L)
-            else -> "$home\n%.1f km".format(s.returnDistM / 1000.0)
+            else -> "$home\n" + Units.km1(s.returnDistM)
         }
     }
 

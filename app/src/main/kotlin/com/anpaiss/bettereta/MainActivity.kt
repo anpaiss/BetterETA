@@ -134,7 +134,7 @@ class MainActivity : AppCompatActivity() {
         }
         testPopup(R.id.btn_test_popup_plan) { logger ->
             (testPlan ?: PlanPopupController(applicationContext, logger).also { testPlan = it })
-                .show("2:47", "Sample route (test)", listOf("33.5 km", "1235 m D+", "± 9 min"))
+                .show("2:47", "Sample route (test)", listOf(Units.km1(33_500.0), Units.elevation(1235.0) + " D+", "± 9 min"))
         }
     }
 
@@ -250,7 +250,7 @@ class MainActivity : AppCompatActivity() {
         tv.text = if (ext == null) "Ride history: extension not running" else if (!storageGranted()) HISTORY_NO_STORAGE else {
             val all = ext.fitFiles().size
             val done = ext.importedFits().size
-            "Ride history: $all FIT files in the chosen window, $done examined so far (rides under 10 km are skipped)"
+            "Ride history: $all FIT files in the chosen window, $done examined so far (rides under ${Units.km1(10_000.0)} are skipped)"
         }
         renderLastRide()
     }
@@ -401,7 +401,7 @@ class MainActivity : AppCompatActivity() {
         }
         val grey = Color.parseColor("#888888"); val accent = Color.parseColor("#FF5823"); val white = Color.WHITE
         table.addView(android.widget.TableRow(this).apply {
-            addView(cell("km/h", grey, 10f))
+            addView(cell(Units.speedUnit(), grey, 10f))
             for ((name, _) in columns) addView(cell(name, grey, 10f, bold = true))
         })
         val allEmas = columns.map { emas(it.second) }
@@ -412,7 +412,7 @@ class MainActivity : AppCompatActivity() {
                 addView(cell(label, white, 11f))
                 columns.indices.forEach { c ->
                     val n = allCounts[c].getOrElse(i) { 0 }
-                    val v = allEmas[c].getOrElse(i) { 0f } * 3.6f
+                    val v = Units.speed(allEmas[c].getOrElse(i) { 0f }.toDouble())
                     val nStr = when { n == 0 -> "-"; n >= 1000 -> "${n / 1000}k"; else -> "$n" }
                     addView(cell(if (n == 0) "-" else ("%.1f".format(v) + (10).toChar() + nStr), if (n > 0) accent else grey, 12f))
                 }
@@ -422,7 +422,7 @@ class MainActivity : AppCompatActivity() {
         val overallSamples = prefs.getInt("overall_samples", 0)
         val overallEma     = prefs.getFloat("overall_ema", 0f)
         findViewById<TextView>(R.id.tv_model_overall).text = if (overallSamples > 0)
-            "Overall: %.1f km/h (%d samples)".format(overallEma * 3.6f, overallSamples)
+            "Overall: %.1f %s (%d samples)".format(Units.speed(overallEma.toDouble()), Units.speedUnit(), overallSamples)
             else "No data yet"
 
         // Physics model (shadow): learned effective power in the assisted and
@@ -433,8 +433,8 @@ class MainActivity : AppCompatActivity() {
         val nHigh = prefs.getInt("phys_high_cnt", 0)
         val mass  = prefs.getFloat("phys_mass", 0f)
         findViewById<TextView>(R.id.tv_model_physics).text = if (nLow + nHigh > 0)
-            "Physics (shadow): %.0f W <24 km/h (%d) · %.0f W ≥24 km/h (%d) · %.0f kg"
-                .format(pLow, nLow, pHigh, nHigh, mass)
+            "Physics (shadow): %.0f W <%s (%d) · %.0f W ≥%s (%d) · %.0f kg"
+                .format(pLow, if (Units.imperialDistance) "15 mph" else "24 km/h", nLow, pHigh, if (Units.imperialDistance) "15 mph" else "24 km/h", nHigh, mass)
             else "Physics (shadow): no data yet"
     }
 }

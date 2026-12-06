@@ -761,6 +761,9 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
             consumerIds += karooSystem.addConsumer(
                 UserProfile.Params, { _ -> }, {}
             ) { profile: UserProfile ->
+                val u = profile.preferredUnit
+                if (Units.set(u.distance == UserProfile.PreferredUnit.UnitType.IMPERIAL, u.elevation == UserProfile.PreferredUnit.UnitType.IMPERIAL))
+                    logger.log("SYS  ", "Unità: distanze ${if (Units.imperialDistance) "imperiali" else "metriche"}, quote ${if (Units.imperialElevation) "imperiali" else "metriche"}")
                 val reset = physicsModel.setRiderMassKg(profile.weight.toDouble())
                 logger.log("MODEL", "UserProfile: peso=${profile.weight}kg → massa totale=%.1fkg%s"
                     .format(physicsModel.massKg, if (reset) " (potenza appresa azzerata)" else ""))
@@ -2266,8 +2269,8 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         }
         val time  = "%d:%02d".format(p.sec / 3600, p.sec % 3600 / 60)
         val lines = listOfNotNull(
-            "%.1f km".format(p.distM / 1000.0),
-            if (p.elevM >= 0) "%.0f m D+".format(p.elevM) else null,
+            Units.km1(p.distM),
+            if (p.elevM >= 0) Units.elevation(p.elevM) + " D+" else null,
             "± %d min".format((p.uncSec + 30) / 60),
         )
         // In attesa del popup di un'altra estensione: non esce più a giro partito
@@ -2275,7 +2278,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         planShownName = routeName
         planShownAtMs = System.currentTimeMillis()
         planShownPrefs.edit().putString("name", planShownName).putLong("at_ms", planShownAtMs).apply()
-        logger.log("PLAN ", "Popup: ~$time, ${lines.joinToString(", ")} (fondo ${if (surfacesApplied) "applicato" else "in attesa"})")
+        logger.log("PLAN ", "Popup: ~$time, ${"%.1f km".format(p.distM / 1000.0)}, ${if (p.elevM >= 0) "%.0f m D+".format(p.elevM) else "D+ -"}, ${lines.last()} (fondo ${if (surfacesApplied) "applicato" else "in attesa"})")
     }
 
     // ── Way Home ─────────────────────────────────────────────────────────
