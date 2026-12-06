@@ -18,6 +18,17 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean(KEY_POWER_MORE, false)
         set(v) = sp.edit().putBoolean(KEY_POWER_MORE, v).apply()
 
+    /**
+     * The PowerMore's last answer in the start popup: the plan before the ride and the new ride start from it, so a
+     * rider who rides with it sees the arrival with 1000 Wh, as Bosch Flow (Andrea, 6/12/2026: 5 % against Flow's 32).
+     */
+    var powerMoreLast: Boolean
+        get() = sp.getBoolean(KEY_POWER_MORE_LAST, false)
+        set(v) = sp.edit().putBoolean(KEY_POWER_MORE_LAST, v).apply()
+
+    /** The capacity of the next ride: with the PowerMore if owned and on the bike at the last ride. */
+    val plannedCapacityWh: Double get() = capacityWh(powerMoreOwned && powerMoreLast)
+
     /** Alert when the predicted battery at arrival drops below this. */
     var alertThresholdPct: Int
         get() = sp.getInt(KEY_THRESHOLD, 10)   // 10 %: the Bosch reserve (Andrea, 19/10)
@@ -67,6 +78,7 @@ class Prefs(ctx: Context) {
         private const val KEY_MOUNTED    = "tyre_mounted_pair"
         private const val KEY_ENABLED    = "enabled"
         private const val KEY_POWER_MORE = "power_more_owned"
+        private const val KEY_POWER_MORE_LAST = "power_more_last"
         private const val KEY_THRESHOLD  = "alert_threshold_pct"
         private const val KEY_S          = "s_coefficient"
         private const val KEY_RIDER_KG   = "rider_kg"

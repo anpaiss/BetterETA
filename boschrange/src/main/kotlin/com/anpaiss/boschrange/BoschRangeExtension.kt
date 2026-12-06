@@ -378,10 +378,10 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
                 logger.log("RIDE ", "Recording con giro già aperto: continuo (${open.distanceKm} km)")
                 return
             }
-            RideRecord(now, Prefs.capacityWh(false), prefs.sCoefficient).also {
+            RideRecord(now, prefs.plannedCapacityWh, prefs.sCoefficient).also {
                 ride = it; rideTempEma = null
                 it.sCold = coldFit.s(plannedTemp())
-            }   // PowerMore off until the popup says it is on
+            }   // PowerMore as at the last ride until the popup says otherwise
         }
         if (simGuard.newRide(simState.active())) onSimRide()
         r.routeName = routeName; r.routeDistanceM = routeTotalDistM; r.routeAscentM = routeAscentM
@@ -647,6 +647,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
                 saveCurrent()
             }, powerMore, { on ->
             synchronized(lock) { ride?.capacityWh = Prefs.capacityWh(on) }
+            prefs.powerMoreLast = on
             logger.log("RIDE ", "PowerMore ${if (on) "montato" else "non montato"}: capacità ${Prefs.capacityWh(on).toInt()} Wh")
             sampleLog.note(System.currentTimeMillis(), "powermore=${if (on) "on" else "off"} capacity=${Prefs.capacityWh(on)}")
             saveCurrent()
@@ -810,7 +811,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
                     riderAvg, cadenceRpm, if (liveFresh()) liveSoc else null)
                 if (now - lastSaveMs >= SAVE_EVERY_MS) { lastSaveMs = now; saveCurrent() }
             } else {
-                updateForecast()   // before the ride: the plan from the start %, as the Karoo moves the position on the route
+                updateForecast()   // before the ride: the plan of the whole route from the start %
             }
             publishDebug()
         }
@@ -826,10 +827,12 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         val r = synchronized(lock) { ride }
         if (r == null) askRideSafeTemp()
         val total = routeTotalDistM
-        val pos = if (total > 0.0 && karooDistToDestM >= 0.0) (total - karooDistToDestM).coerceIn(0.0, total) else 0.0
+        // Before the ride the whole route: on a loop the Karoo at home sits on the route's end, and the plan was
+        // "0.0 km, arrival 100 %" (Palù Redebus, 6/12/2026)
+        val pos = if (r != null && total > 0.0 && karooDistToDestM >= 0.0) (total - karooDistToDestM).coerceIn(0.0, total) else 0.0
         val segments = pipeline.remainingSegmentsFrom(pos)
         val s = r?.sForecast() ?: coldFit.s(plannedTemp())
-        val capacity = r?.capacityWh ?: Prefs.capacityWh(false)
+        val capacity = r?.capacityWh ?: prefs.plannedCapacityWh
         val nowPct = r?.estimatedPct() ?: planningPct.toDouble()
         forecast = RangeForecast.forecast(segments, energy, nowPct, capacity, s, prefs.alertThresholdPct,
             historyRelError, RangeForecast.whPerClimbM(r, s))
@@ -871,7 +874,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         val rows = ArrayList<String>()
         val temp = tempC
         val s = coldFit.s(temp)
-        val capacity = Prefs.capacityWh(false)
+        val capacity = prefs.plannedCapacityWh
         fun write(done: Int) = runCatching {
             val tmp = java.io.File(dir, "plan.tmp")
             tmp.writeText("id=$id\ntotal=$count\ndone=$done\nstart=$startPct\n" + (temp?.let { "temp=$it\n" } ?: "") +
@@ -995,7 +998,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         val r = synchronized(lock) { ride }
         val (nRides, nValid, nComparable) = historyCounts
         val f = forecast
-        val base = DebugState(enabled = prefs.enabled, sUsed = prefs.sCoefficient, capacityWh = Prefs.capacityWh(false),
+        val base = DebugState(enabled = prefs.enabled, sUsed = prefs.sCoefficient, capacityWh = synchronized(lock) { ride?.capacityWh } ?: prefs.plannedCapacityWh,
             hasRoute = hasRoute, routeKm = routeTotalDistM / 1000.0, routeAscentM = routeAscentM,
             karooDistToDestKm = if (karooDistToDestM >= 0) karooDistToDestM / 1000.0 else -1.0, karooAscentRemM = karooAscentRemM,
             routeUnclassifiedPct = routeUnclassifiedPct, surfaceComplete = surfaceComplete, routeSurfaceKm = routeSurfaceKm,

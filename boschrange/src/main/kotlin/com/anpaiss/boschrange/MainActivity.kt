@@ -149,7 +149,7 @@ class MainActivity : AppCompatActivity() {
         val ext = BoschRangeExtension.instance
         tvRide.text = when {
             ext == null -> "Extension not running"
-            else -> ext.openRideSummary() ?: "No ride open. Capacity ${Prefs.capacityWh(false).toInt()} Wh (PowerMore off until the start popup), s = ${prefs.sCoefficient}, rider ${prefs.riderKg.toInt()} kg"
+            else -> ext.openRideSummary() ?: "No ride open. Capacity ${prefs.plannedCapacityWh.toInt()} Wh (PowerMore as at the last ride, until the start popup), s = ${prefs.sCoefficient}, rider ${prefs.riderKg.toInt()} kg"
         }
         val history = RideHistory(this)
         val rides = history.load().asReversed()
