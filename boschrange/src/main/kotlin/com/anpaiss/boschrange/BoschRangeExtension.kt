@@ -569,8 +569,8 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             val rides = history.load()
             historyCounts = Triple(rides.size, rides.count { it.validForRegression }, FlowComparison.comparable(rides).size)
             historyRelError = RangeForecast.relativeError(rides)
-            coldFit = ColdModel.fit(rides, prefs.mountedPair, prefs.sCoefficient)
-            coldFitPairId = prefs.mountedPairId
+            coldFit = ColdModel.fit(rides, fitPair(), prefs.sCoefficient)
+            coldFitPairId = fitPair()?.id
             logger.log("COLD ", String.format(java.util.Locale.ROOT, "s a 15 °C %.3f (%d giri con temperatura), gomme ×%.3f (%d giri), a 5 °C s %.2f",
                 coldFit.s15, coldFit.rides, coldFit.tyreFactor, coldFit.tyreRides, coldFit.s(5.0)))
             val text = FlowComparison.report(rides)
@@ -659,12 +659,15 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         forecast?.let { f -> synchronized(lock) { ride?.let { if (it.distanceKm < 0.5) it.ourPredStartPct = f.arrivalPct } } }
     }
 
-    /** Another tyre pair mounted: the tyre factor of the new one, for the ride open too. */
+    /** The pair the cold model is fitted for: none with the tyres off in the settings (Gemini 3.11). */
+    private fun fitPair(): TyrePair? = if (prefs.tyresEnabled) prefs.mountedPair else null
+
+    /** Another tyre pair mounted, or the tyres turned off: the tyre factor follows, for the ride open too. */
     private suspend fun refitCold() {
-        val pair = prefs.mountedPairId
-        coldFitPairId = pair
+        val pair = fitPair()
+        coldFitPairId = pair?.id
         val rides = withContext(Dispatchers.IO) { runCatching { history.load() }.getOrNull() } ?: return
-        coldFit = ColdModel.fit(rides, prefs.mountedPair, prefs.sCoefficient)
+        coldFit = ColdModel.fit(rides, pair, prefs.sCoefficient)
         logger.log("COLD ", String.format(java.util.Locale.ROOT, "Gomme cambiate: gomme ×%.3f (%d giri), s a 5 °C %.2f",
             coldFit.tyreFactor, coldFit.tyreRides, coldFit.s(5.0)))
         synchronized(lock) { ride?.let { it.sCold = coldFit.s(rideTempEma ?: plannedTemp()) } }
@@ -772,7 +775,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             val dt = ((now - lastMs) / 1000.0).coerceIn(1.0, 15.0)
             lastMs = now
             val riderAvg = riderPowerAverage()   // every tick, so the first sample of a ride averages only its own 5 s
-            if (prefs.tyresEnabled && prefs.mountedPairId != coldFitPairId) refitCold()
+            if (fitPair()?.id != coldFitPairId) refitCold()
             val simActive = simState.active()    // cached, re-read in the background
             val r = synchronized(lock) { ride }
             if (rideState is RideState.Recording && r != null) {
