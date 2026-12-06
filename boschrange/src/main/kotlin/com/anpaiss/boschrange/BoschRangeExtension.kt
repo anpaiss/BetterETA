@@ -240,6 +240,9 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             }
             consumerIds += karooSystem.addConsumer(OnNavigationState.Params, { _ -> }, {}) { ev: OnNavigationState -> onNavigation(ev) }
             consumerIds += karooSystem.addConsumer(UserProfile.Params, { _ -> }, {}) { p: UserProfile ->
+                val u = p.preferredUnit
+                if (com.anpaiss.bettereta.Units.set(u.distance == UserProfile.PreferredUnit.UnitType.IMPERIAL,
+                        u.elevation == UserProfile.PreferredUnit.UnitType.IMPERIAL)) scope.launch { publishDebug() }   // the fields in the new units
                 val kg = p.weight.toDouble()
                 if (kg > 20.0 && kg != prefs.riderKg) { prefs.riderKg = kg; energy.riderKg = kg
                     logger.log("MODEL", "UserProfile: peso $kg kg → massa totale ${energy.totalMassKg} kg") }

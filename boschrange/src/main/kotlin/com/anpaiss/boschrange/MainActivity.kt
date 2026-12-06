@@ -1,5 +1,6 @@
 package com.anpaiss.boschrange
 
+import com.anpaiss.bettereta.Units
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -160,7 +161,7 @@ class MainActivity : AppCompatActivity() {
             rides.take(12).joinToString("\n") { r ->
                 val real = r.whReal
                 "${fmt.format(Date(r.startMs))}  ${r.startPct}${if (r.startAssumed) "?" else ""} → ${r.arrivalPct?.toString() ?: "–"} %  " +
-                    "${"%.1f".format(r.distanceKm)} km  D+ ${r.ascentM.toInt()} m  est ${"%.0f".format(r.whEstimated)} Wh" +
+                    "${Units.km1(r.distanceKm * 1000.0)}  D+ ${Units.elevation(r.ascentM)}  est ${"%.0f".format(r.whEstimated)} Wh" +
                     (real?.let { "  real ${"%.0f".format(it)} Wh  s ${"%.2f".format(it / r.whMech.coerceAtLeast(1.0))}" } ?: "") +
                     (r.condition?.let { "  ${it.name.lowercase()}" } ?: "") +
                     (if (r.routeUnclassifiedPct > 0.0) "  unk ${r.routeUnclassifiedPct.toInt()}%" else "") +
@@ -186,10 +187,10 @@ class MainActivity : AppCompatActivity() {
                 append("\nFront: ${p.front.brand} ${p.front.full()}\nRear: ${p.rear.brand} ${p.rear.full()}\n")
                 append(when {
                     st == null -> "No ride yet"
-                    !st.enough -> "${st.rides} rides, ${"%.0f".format(st.km)} km · ${st.measured} measured, not enough data yet (${TyreStats.MIN_RIDES} needed)"
-                    else -> "${st.rides} rides, ${"%.0f".format(st.km)} km · s ${"%.2f".format(st.s)}" +
+                    !st.enough -> "${st.rides} rides, ${Units.km1(st.km * 1000.0)} · ${st.measured} measured, not enough data yet (${TyreStats.MIN_RIDES} needed)"
+                    else -> "${st.rides} rides, ${Units.km1(st.km * 1000.0)} · s ${"%.2f".format(st.s)}" +
                         (st.sSpread?.let { " ± ${"%.2f".format(it)}" } ?: "") +
-                        (st.pctPer1000m?.let { " · ${"%.1f".format(it)} % per 1000 m" } ?: "") +
+                        (st.pctPer1000m?.let { " · ${"%.1f".format(if (Units.imperialElevation) it * 0.3048 else it)} % per 1000 ${Units.elevationUnit()}" } ?: "") +
                         (if (!prefs.conditionEnabled) "" else
                             (st.sDry?.let { " · dry ${"%.2f".format(it)}" } ?: "") + (st.sWet?.let { " · wet ${"%.2f".format(it)}" } ?: ""))
                 })

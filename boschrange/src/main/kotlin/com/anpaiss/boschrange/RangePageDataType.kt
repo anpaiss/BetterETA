@@ -1,5 +1,6 @@
 package com.anpaiss.boschrange
 
+import com.anpaiss.bettereta.Units
 import android.content.Context
 import android.util.TypedValue
 import android.widget.RemoteViews
@@ -137,16 +138,16 @@ class RangePageDataType(
         val b1 = if (arrival == null) Cell("MARGIN", "--")
             else Cell("MARGIN TO ${s.thresholdPct} % LIMIT", "%+d %%".format(Math.round(s.marginPct)), if (s.marginPct >= 0.0) Tone.OK else Tone.BAD)
         val b2 = if (arrival == null) Cell("EXTRA CLIMB POSSIBLE", "--")
-            else Cell("EXTRA CLIMB POSSIBLE", "%+d m".format(Math.round(s.extraClimbM)), if (s.extraClimbM >= 0.0) Tone.OK else Tone.BAD)
+            else Cell("EXTRA CLIMB POSSIBLE", Units.elevationSigned(s.extraClimbM), if (s.extraClimbM >= 0.0) Tone.OK else Tone.BAD)
         val c1 = if (arrival == null) Cell("TO GO", "--")
-            else Cell("TO GO  ·  D+%.0f m".format(s.remainingAscentM), "%.1f km".format(s.remainingKm))
+            else Cell("TO GO  ·  D+" + Units.elevation(s.remainingAscentM), Units.km1(s.remainingKm * 1000.0))
         val c2 = if (s.rideOpen) Cell("SPENT  ·  %.0f %%".format(s.whEstimated / s.capacityWh * 100.0), "%.0f Wh".format(s.whEstimated))
             else Cell("START  ·  tap to set", "%d %%".format(s.planningPct))
         val parts = mutableListOf<String>()
         if (s.bikeConnected) parts += "bike " + if (s.liveSoc >= 0) "${s.liveSoc} %" else "linked"
         if (s.rideOpen) parts += when {
             s.bikeConnected && s.liveSoc >= 0 -> "live"
-            s.manualUpdates > 0 -> "set %d %% @ %.1f km, %d min ago".format(s.lastUpdatePct, s.lastUpdateKm, s.lastUpdateAgeMin.coerceAtLeast(0))
+            s.manualUpdates > 0 -> "set %d %% @ %s, %d min ago".format(s.lastUpdatePct, Units.km1(s.lastUpdateKm * 1000.0), s.lastUpdateAgeMin.coerceAtLeast(0))
             s.startAssumed -> "start %d %% assumed".format(s.startPct)
             else -> "start %d %% confirmed".format(s.startPct)
         }

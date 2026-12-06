@@ -1,5 +1,6 @@
 package com.anpaiss.boschrange
 
+import com.anpaiss.bettereta.Units
 import android.content.Context
 import android.util.TypedValue
 import android.view.View
@@ -138,7 +139,7 @@ class RangeFieldDataType(
             }
             Kind.EXTRA_CLIMB -> when {
                 arrival == null -> Face(caption, "--", "no route", Tone.NEUTRAL)
-                else -> Face(caption, "%+d m".format(Math.round(s.extraClimbM)), "%+d %% margin".format(Math.round(s.marginPct)),
+                else -> Face(caption, Units.elevationSigned(s.extraClimbM), "%+d %% margin".format(Math.round(s.marginPct)),
                     if (s.extraClimbM >= 0.0) Tone.OK else Tone.BAD)
             }
         }
