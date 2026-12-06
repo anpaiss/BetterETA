@@ -104,6 +104,10 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
     /** The temperature planned for the ride (KarooSim's Forecast: Open-Meteo for the planned start), and when it came. */
     @Volatile private var plannedTempC: Double? = null
     @Volatile private var plannedTempMs = 0L
+    /** RideSafe's air for the route followed, from its zone weather (no download): the middle of the route, its mean height. */
+    @Volatile private var rideSafeTempC: Double? = null
+    @Volatile private var rideSafeTempMs = 0L
+    @Volatile private var routeMid: Triple<Double, Double, Double>? = null
     /** The temperature measured riding, smoothed, once the bike has left the warm garage ([COLD_SENSOR_AFTER_S]). */
     private var rideTempEma: Double? = null
     private var planJob: Job? = null
@@ -162,6 +166,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         /** Smoothing of the sensor, per 5 s tick: about 4 minutes. */
         const val COLD_EMA = 0.02
         const val PLANNED_TEMP_VALID_MS = 12 * 60 * 60_000L
+        const val RIDESAFE_TEMP_EVERY_MS = 15 * 60_000L
         /** The battery stream of the BoschData extension: Streaming = bike on and talking, NotAvailable = bike off. */
         val BIKE_BATTERY_STREAM = DataType.dataTypeId("bosch-data", "bike_battery")
         val BIKE_POWER_STREAM   = DataType.dataTypeId("bosch-data", "bike_power")
@@ -398,18 +403,14 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             while (rideState !is RideState.Recording) delay(1_000L)
             // The bike gives the start %: only the PowerMore question is left
             if (synchronized(lock) { ride?.startAssumed } == false) {
-                val flow = flowStudyOpen() && r.flowShotStartMs == 0L
-                if (!prefs.powerMoreOwned && !flow) return@launch
-                askBattery(getString(if (prefs.powerMoreOwned) R.string.popup_title_powermore else R.string.popup_title_flow), null,
-                    withCondition = false, withPowerMore = true,
-                    reminder = if (flow) getString(R.string.reminder_flow_start) else null,
-                    onReminderDone = { flowShot(r) { it.flowShotStartMs = System.currentTimeMillis(); it.flowShotStartKm = it.distanceKm } }) { _, _ -> }
+                // During the Flow study: Flow's number itself, with the PowerMore row (Andrea, 6/12/2026)
+                if (flowStudyOpen() && r.flowPredStartPct == null) { askFlowStart(r, withPowerMore = true); return@launch }
+                if (!prefs.powerMoreOwned) return@launch
+                askBattery(getString(R.string.popup_title_powermore), null, withCondition = false, withPowerMore = true) { _, _ -> }
                 return@launch
             }
             askBattery(getString(R.string.popup_title_start), plannedStart, withCondition = prefs.tyresEnabled && prefs.conditionEnabled, withTyres = true,
                 withPowerMore = true,
-                reminder = getString(R.string.reminder_flow_start),
-                onReminderDone = { flowShot(r) { it.flowShotStartMs = System.currentTimeMillis(); it.flowShotStartKm = it.distanceKm } },
                 onTimeout = {
                     logger.log("RIDE ", "Partenza $plannedStart % confermata per timeout")
                     synchronized(lock) { ride?.setStart(plannedStart, assumed = false) }
@@ -419,7 +420,24 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
                 synchronized(lock) { ride?.let { it.setStart(pct, assumed = false); if (cond != null) it.condition = cond } }
                 saveCurrent()
                 publishDebug()
+                if (flowStudyOpen() && r.flowPredStartPct == null) askFlowStart(r, withPowerMore = false)
             }
+        }
+    }
+
+    /**
+     * Flow's own forecast at the start, in Sport, as the rider read it in the Flow app (Andrea, 6/12/2026): the
+     * comparison with Flow needs that number, and screenshots were never typed in. The slider starts on our own
+     * forecast; a timeout or a skip saves nothing.
+     */
+    private fun askFlowStart(r: RideRecord, withPowerMore: Boolean) {
+        val ours = forecast?.arrivalPct
+        askBattery(getString(R.string.popup_title_flow_pct), (ours?.let { Math.round(it).toInt() } ?: 50).coerceIn(0, 100),
+            withCondition = false, withPowerMore = withPowerMore) { pct, _ ->
+            synchronized(lock) { r.flowPredStartPct = pct; r.flowShotStartMs = System.currentTimeMillis(); r.flowShotStartKm = r.distanceKm }
+            logger.log("FLOW ", "Flow Sport alla partenza: $pct % (nostra ${ours?.let { "%.0f".format(it) } ?: "?"} %)")
+            saveCurrent()
+            publishDebug()
         }
     }
 
@@ -665,6 +683,8 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         val wps     = coords.mapIndexed { i, c -> RouteWaypoint(c.first, c.second, elevs[i]) }
         val ascent  = samples.zipWithNext().sumOf { (a, b) -> (b.second - a.second).coerceAtLeast(0.0) }
         routeName = name; routeTotalDistM = dist; routeAscentM = ascent
+        routeMid = wps.getOrNull(wps.size / 2)?.let { Triple(it.lat, it.lon, elevs.average()) }
+        rideSafeTempMs = 0L
         synchronized(lock) { ride?.let { if (it.routeAscentM < 0) { it.routeName = name; it.routeDistanceM = dist; it.routeAscentM = ascent } } }
         logger.log("ROUTE", "'$name': ${wps.size} waypoint, ${(dist / 1000).let { "%.1f".format(it) }} km, D+ profilo ${ascent.toInt()} m")
         // A route loaded right after another: the older one's surfaces must not land on the new one (Gemini, 6/12/2026)
@@ -772,6 +792,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
     private suspend fun updateForecast() {
         if (!hasRoute) { forecast = null; return }
         val r = synchronized(lock) { ride }
+        if (r == null) askRideSafeTemp()
         val total = routeTotalDistM
         val pos = if (total > 0.0 && karooDistToDestM >= 0.0) (total - karooDistToDestM).coerceIn(0.0, total) else 0.0
         val segments = pipeline.remainingSegmentsFrom(pos)
@@ -844,6 +865,25 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
 
     /** The planned temperature while it is fresh ([PLANNED_TEMP_VALID_MS]): an old Forecast says nothing of today. */
     private fun plannedTemp(): Double? = plannedTempC?.takeIf { System.currentTimeMillis() - plannedTempMs < PLANNED_TEMP_VALID_MS }
+        ?: rideSafeTempC?.takeIf { System.currentTimeMillis() - rideSafeTempMs < RIDESAFE_TEMP_EVERY_MS * 2 }
+
+    /**
+     * Before a ride, RideSafe's air in an hour at the middle of the route followed, at its mean height (Andrea,
+     * 6/12/2026): the Karoo's own sensor reads the house. Asked again every [RIDESAFE_TEMP_EVERY_MS], and at a new
+     * route. Nothing without RideSafe or outside its zone: then the settings' s, as before.
+     */
+    private fun askRideSafeTemp() {
+        val now = System.currentTimeMillis()
+        if (now - rideSafeTempMs < RIDESAFE_TEMP_EVERY_MS) return
+        rideSafeTempMs = now
+        val (lat, lon, ele) = routeMid ?: return
+        val uri = android.net.Uri.parse(String.format(java.util.Locale.ROOT,
+            "content://com.anpaiss.ridesafe.weather/temp?lat=%.5f&lon=%.5f&ele=%.0f&t=%d", lat, lon, ele, (now + 3_600_000L) / 1000))
+        val t = runCatching { contentResolver.query(uri, null, null, null, null)?.use { c -> if (c.moveToFirst()) c.getDouble(0) else null } }
+            .onFailure { logger.log("COLD ", "RideSafe non risponde: ${it.message}") }.getOrNull()
+        if (t != rideSafeTempC) logger.log("COLD ", "Temperatura da RideSafe per '$routeName': ${t?.let { "%.1f °C".format(it) } ?: "nessuna (fuori zona o senza meteo)"}")
+        rideSafeTempC = t
+    }
 
     /** The last plan written ([logPlan]): the same one is not written again at every update. */
     private var lastPlanLog = ""
