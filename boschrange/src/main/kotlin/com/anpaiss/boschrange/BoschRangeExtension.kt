@@ -31,6 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * boschRange, step 2 (13/10/2026): collects the data the battery model will be
@@ -101,6 +102,8 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
     private var classifyJob: Job? = null
     /** s from the cold and the tyres, fitted on the history ([ColdModel]); refitted when the history changes. */
     @Volatile private var coldFit = ColdModel.fit(emptyList(), null, Prefs.S_INITIAL)
+    /** The tyre pair [coldFit] was made for: another one mounted (popup or settings) refits it (Gemini 3.9.A.5). */
+    @Volatile private var coldFitPairId: String? = null
     /** The temperature planned for the ride (KarooSim's Forecast: Open-Meteo for the planned start), and when it came. */
     @Volatile private var plannedTempC: Double? = null
     @Volatile private var plannedTempMs = 0L
@@ -108,7 +111,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
     @Volatile private var rideSafeTempC: Double? = null
     @Volatile private var rideSafeTempMs = 0L
     @Volatile private var routeMid: Triple<Double, Double, Double>? = null
-    /** The temperature measured riding, smoothed, once the bike has left the warm garage ([COLD_SENSOR_AFTER_S]). */
+    /** The temperature measured riding, smoothed, once the bike has left the warm garage ([RideRecord.COLD_AFTER_S]). */
     private var rideTempEma: Double? = null
     private var planJob: Job? = null
     @Volatile private var hasRoute = false
@@ -162,10 +165,13 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         const val PLAN_ACTION = "com.anpaiss.boschrange.PLAN"
         const val PLAN_DIR = "plan"
         /** The sensor counts for the cold after this much riding: before, it still reads the house or the garage. */
-        const val COLD_SENSOR_AFTER_S = 600.0
         /** Smoothing of the sensor, per 5 s tick: about 4 minutes. */
         const val COLD_EMA = 0.02
-        const val PLANNED_TEMP_VALID_MS = 12 * 60 * 60_000L
+        const val PLANNED_TEMP_VALID_MS = 4 * 60 * 60_000L
+        /** KarooSim's temperature counts for the route followed only for a ride starting within this. */
+        const val PLANNED_NEAR_MS = 2 * 60 * 60_000L
+        /** The pace of a planned route, to place its middle in time. */
+        const val PLAN_KMH = 15.0
         const val RIDESAFE_TEMP_EVERY_MS = 15 * 60_000L
         /** The battery stream of the BoschData extension: Streaming = bike on and talking, NotAvailable = bike off. */
         val BIKE_BATTERY_STREAM = DataType.dataTypeId("bosch-data", "bike_battery")
@@ -433,7 +439,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
     private fun askFlowStart(r: RideRecord, withPowerMore: Boolean) {
         val ours = forecast?.arrivalPct
         askBattery(getString(R.string.popup_title_flow_pct), (ours?.let { Math.round(it).toInt() } ?: 50).coerceIn(0, 100),
-            withCondition = false, withPowerMore = withPowerMore) { pct, _ ->
+            withCondition = false, withPowerMore = withPowerMore, mustTouch = true) { pct, _ ->
             synchronized(lock) { r.flowPredStartPct = pct; r.flowShotStartMs = System.currentTimeMillis(); r.flowShotStartKm = r.distanceKm }
             logger.log("FLOW ", "Flow Sport alla partenza: $pct % (nostra ${ours?.let { "%.0f".format(it) } ?: "?"} %)")
             saveCurrent()
@@ -564,6 +570,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             historyCounts = Triple(rides.size, rides.count { it.validForRegression }, FlowComparison.comparable(rides).size)
             historyRelError = RangeForecast.relativeError(rides)
             coldFit = ColdModel.fit(rides, prefs.mountedPair, prefs.sCoefficient)
+            coldFitPairId = prefs.mountedPairId
             logger.log("COLD ", String.format(java.util.Locale.ROOT, "s a 15 °C %.3f (%d giri con temperatura), gomme ×%.3f (%d giri), a 5 °C s %.2f",
                 coldFit.s15, coldFit.rides, coldFit.tyreFactor, coldFit.tyreRides, coldFit.s(5.0)))
             val text = FlowComparison.report(rides)
@@ -614,6 +621,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
     }
 
     private fun askBattery(title: String, initial: Int?, withCondition: Boolean, withTyres: Boolean = false, withPowerMore: Boolean = false,
+                           mustTouch: Boolean = false,
                            reminder: String? = null, onReminderDone: () -> Unit = {},
                            onSkip: () -> Unit = {}, onTimeout: (() -> Unit)? = null, onSet: (Int, Condition?) -> Unit) {
         if (!popup.canShow()) {
@@ -637,13 +645,32 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
                 prefs.mountedPairId = id
                 synchronized(lock) { ride?.tyres = prefs.mountedPair }
                 saveCurrent()
-            }, powerMore) { on ->
+            }, powerMore, { on ->
             synchronized(lock) { ride?.capacityWh = Prefs.capacityWh(on) }
             logger.log("RIDE ", "PowerMore ${if (on) "montato" else "non montato"}: capacità ${Prefs.capacityWh(on).toInt()} Wh")
             sampleLog.note(System.currentTimeMillis(), "powermore=${if (on) "on" else "off"} capacity=${Prefs.capacityWh(on)}")
             saveCurrent()
-            scope.launch { updateForecast(); publishDebug() }
-        })
+            scope.launch { updateForecast(); resetStartPrediction(); publishDebug() }
+        }, mustTouch))
+    }
+
+    /** Our forecast at the start follows what changed it while still there: surfaces, PowerMore, tyres (Gemini). */
+    private fun resetStartPrediction() {
+        forecast?.let { f -> synchronized(lock) { ride?.let { if (it.distanceKm < 0.5) it.ourPredStartPct = f.arrivalPct } } }
+    }
+
+    /** Another tyre pair mounted: the tyre factor of the new one, for the ride open too. */
+    private suspend fun refitCold() {
+        val pair = prefs.mountedPairId
+        coldFitPairId = pair
+        val rides = withContext(Dispatchers.IO) { runCatching { history.load() }.getOrNull() } ?: return
+        coldFit = ColdModel.fit(rides, prefs.mountedPair, prefs.sCoefficient)
+        logger.log("COLD ", String.format(java.util.Locale.ROOT, "Gomme cambiate: gomme ×%.3f (%d giri), s a 5 °C %.2f",
+            coldFit.tyreFactor, coldFit.tyreRides, coldFit.s(5.0)))
+        synchronized(lock) { ride?.let { it.sCold = coldFit.s(rideTempEma ?: plannedTemp()) } }
+        updateForecast()
+        resetStartPrediction()
+        saveCurrent()
     }
 
     /**
@@ -683,7 +710,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         val wps     = coords.mapIndexed { i, c -> RouteWaypoint(c.first, c.second, elevs[i]) }
         val ascent  = samples.zipWithNext().sumOf { (a, b) -> (b.second - a.second).coerceAtLeast(0.0) }
         routeName = name; routeTotalDistM = dist; routeAscentM = ascent
-        routeMid = wps.getOrNull(wps.size / 2)?.let { Triple(it.lat, it.lon, elevs.average()) }
+        routeMid = ColdModel.airPoint(wps)
         rideSafeTempMs = 0L
         synchronized(lock) { ride?.let { if (it.routeAscentM < 0) { it.routeName = name; it.routeDistanceM = dist; it.routeAscentM = ascent } } }
         logger.log("ROUTE", "'$name': ${wps.size} waypoint, ${(dist / 1000).let { "%.1f".format(it) }} km, D+ profilo ${ascent.toInt()} m")
@@ -719,7 +746,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             synchronized(lock) { ride?.let { it.routeUnclassifiedPct = unclassified; it.surfaceComplete = surfaceComplete } }
             updateForecast()
             // Our forecast at the start, set at the first tick, was still without the surfaces: the one with them (Gemini)
-            forecast?.let { f -> synchronized(lock) { ride?.let { if (it.distanceKm < 0.5) it.ourPredStartPct = f.arrivalPct } } }
+            resetStartPrediction()
             publishDebug()
         }
     }
@@ -745,6 +772,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             val dt = ((now - lastMs) / 1000.0).coerceIn(1.0, 15.0)
             lastMs = now
             val riderAvg = riderPowerAverage()   // every tick, so the first sample of a ride averages only its own 5 s
+            if (prefs.tyresEnabled && prefs.mountedPairId != coldFitPairId) refitCold()
             val simActive = simState.active()    // cached, re-read in the background
             val r = synchronized(lock) { ride }
             if (rideState is RideState.Recording && r != null) {
@@ -761,10 +789,11 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
                 val surface = currentSurface()
                 synchronized(lock) {
                     r.tick(v, g, surface, dt, energy, temperatureC)
+                    riderAvg?.let { w -> r.riderWh = (r.riderWh ?: 0.0) + w * dt / 3600.0 }
                     captureStreams(r)
                     // The cold of the day from the Karoo's sensor, once out of the warm garage, smoothed (Gemini, 6/12/2026)
                     val t = temperatureC
-                    if (t != null && r.movingS >= COLD_SENSOR_AFTER_S) {
+                    if (t != null && r.movingS >= RideRecord.COLD_AFTER_S) {
                         val ema = rideTempEma?.let { it + COLD_EMA * (t - it) } ?: t
                         rideTempEma = ema
                         r.sCold = coldFit.s(ema)
@@ -810,14 +839,18 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             val id = i.getStringExtra("id")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,40}")) } ?: return
             val count = i.getIntExtra("count", 0).coerceIn(0, 30)
             val startPct = i.getIntExtra("start", 100).coerceIn(0, 100)
-            // The temperature of the planned ride (KarooSim, from Open-Meteo): for these routes and the route followed
-            i.getFloatExtra("temp_c", Float.NaN).takeIf { !it.isNaN() && it in -40f..50f }?.let {
-                plannedTempC = it.toDouble(); plannedTempMs = System.currentTimeMillis()
+            // The temperature of the planned ride (KarooSim, from Open-Meteo, on the route open there) and its start
+            val tempC = i.getFloatExtra("temp_c", Float.NaN).takeIf { !it.isNaN() && it in -40f..50f }?.toDouble()
+            val now = System.currentTimeMillis()
+            val startMs = i.getLongExtra("start_ms", 0L).takeIf { it > 0L } ?: now
+            // For the route followed only a ride about to start: tomorrow's cold must not change today's (Gemini 3.9.A.2)
+            if (tempC != null && kotlin.math.abs(startMs - now) <= PLANNED_NEAR_MS) {
+                plannedTempC = tempC; plannedTempMs = now
                 scope.launch { updateForecast(); publishDebug() }
             }
             // A new Forecast stops the one before: the two would write the same plan.txt
             planJob?.cancel()
-            planJob = scope.launch(Dispatchers.IO) { planRoutes(id, count, startPct) }
+            planJob = scope.launch(Dispatchers.IO) { planRoutes(id, count, startPct, startMs, tempC) }
         }
     }
 
@@ -825,13 +858,15 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
      * KarooSim's Forecast of the recent routes (Andrea, 6/12/2026): for each route file `<id>_<n>.txt` in [PLAN_DIR]
      * (name, polyline, elevation: the Karoo's own route), the battery at arrival from [startPct], with the route's
      * surfaces and the s of the settings, as the field plans it before a ride. Report in `plan.txt`, written after
-     * every route: `id=`, `total=`, `done=`, then `route=n|arrival %|± %|battery Wh`.
+     * every route: `id=`, `total=`, `done=`, then `route=n|arrival %|± %|battery Wh|°C`.
+     * Each route's cold is its own (Gemini 3.9.A.1): RideSafe's zone air at its [ColdModel.airPoint] at mid-ride
+     * (from [startMs], at [PLAN_KMH]); KarooSim's [tempC], of the route open there, outside the zone.
      */
-    private suspend fun planRoutes(id: String, count: Int, startPct: Int) {
+    private suspend fun planRoutes(id: String, count: Int, startPct: Int, startMs: Long, tempC: Double?) {
         val dir = java.io.File(getExternalFilesDir(null), PLAN_DIR).apply { mkdirs() }
         val out = java.io.File(dir, "plan.txt")
         val rows = ArrayList<String>()
-        val temp = plannedTemp()
+        val temp = tempC
         val s = coldFit.s(temp)
         val capacity = Prefs.capacityWh(false)
         fun write(done: Int) = runCatching {
@@ -852,11 +887,18 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
                 val p = SegmentPipeline()
                 p.setRoute(wps)
                 surfaceClassifier.classify(wps)?.let { p.applySurfaces(it.surfaces, it.wayKeys) }
-                val f0 = RangeForecast.forecast(p.remainingSegmentsFrom(0.0), energy, startPct.toDouble(), capacity, s,
+                val segs = p.remainingSegmentsFrom(0.0)
+                val km = segs.sumOf { it.distanceM } / 1000.0
+                val own = ColdModel.airPoint(wps)?.let { (la, lo, el) -> rideSafeTemp(la, lo, el, startMs + (km / 2 / PLAN_KMH * 3_600_000L).toLong()) }
+                val t = own ?: temp
+                val sr = coldFit.s(t)
+                val f0 = RangeForecast.forecast(segs, energy, startPct.toDouble(), capacity, sr,
                     prefs.alertThresholdPct, historyRelError, RangeForecast.DEFAULT_WH_PER_CLIMB_M)
-                rows += String.format(java.util.Locale.ROOT, "route=%d|%.1f|%.1f|%.0f", n, f0.arrivalPct, f0.halfBandPct, f0.remainingWhMech * s)
+                rows += String.format(java.util.Locale.ROOT, "route=%d|%.1f|%.1f|%.0f|%s", n, f0.arrivalPct, f0.halfBandPct, f0.remainingWhMech * sr,
+                    t?.let { String.format(java.util.Locale.ROOT, "%.1f", it) } ?: "")
                 logger.log("PLAN ", String.format(java.util.Locale.ROOT, "KarooSim %d/%d '%s': arrivo %.0f %% ± %.0f da %d %%, s %.2f (%s)",
-                    n + 1, count, lines[0].trim(), f0.arrivalPct, f0.halfBandPct, startPct, s, temp?.let { "%.0f °C".format(it) } ?: "senza temperatura"))
+                    n + 1, count, lines[0].trim(), f0.arrivalPct, f0.halfBandPct, startPct, sr,
+                    t?.let { "%.0f °C".format(it) + if (own != null) " RideSafe" else " KarooSim" } ?: "senza temperatura"))
             }.onFailure { logger.logError("PLAN ", "KarooSim: percorso $n non letto", it) }
             f.delete()
             write(n + 1)
@@ -872,17 +914,22 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
      * 6/12/2026): the Karoo's own sensor reads the house. Asked again every [RIDESAFE_TEMP_EVERY_MS], and at a new
      * route. Nothing without RideSafe or outside its zone: then the settings' s, as before.
      */
-    private fun askRideSafeTemp() {
+    private suspend fun askRideSafeTemp() {
         val now = System.currentTimeMillis()
         if (now - rideSafeTempMs < RIDESAFE_TEMP_EVERY_MS) return
         rideSafeTempMs = now
         val (lat, lon, ele) = routeMid ?: return
-        val uri = android.net.Uri.parse(String.format(java.util.Locale.ROOT,
-            "content://com.anpaiss.ridesafe.weather/temp?lat=%.5f&lon=%.5f&ele=%.0f&t=%d", lat, lon, ele, (now + 3_600_000L) / 1000))
-        val t = runCatching { contentResolver.query(uri, null, null, null, null)?.use { c -> if (c.moveToFirst()) c.getDouble(0) else null } }
-            .onFailure { logger.log("COLD ", "RideSafe non risponde: ${it.message}") }.getOrNull()
+        val t = rideSafeTemp(lat, lon, ele, now + 3_600_000L)
         if (t != rideSafeTempC) logger.log("COLD ", "Temperatura da RideSafe per '$routeName': ${t?.let { "%.1f °C".format(it) } ?: "nessuna (fuori zona o senza meteo)"}")
         rideSafeTempC = t
+    }
+
+    /** RideSafe's zone air at a point and height, at [atMs]; null without RideSafe or outside its zone. On IO (Gemini 3.9.B.3). */
+    private suspend fun rideSafeTemp(lat: Double, lon: Double, ele: Double, atMs: Long): Double? = withContext(Dispatchers.IO) {
+        val uri = android.net.Uri.parse(String.format(java.util.Locale.ROOT,
+            "content://com.anpaiss.ridesafe.weather/temp?lat=%.5f&lon=%.5f&ele=%.0f&t=%d", lat, lon, ele, atMs / 1000))
+        runCatching { contentResolver.query(uri, null, null, null, null)?.use { c -> if (c.moveToFirst()) c.getDouble(0) else null } }
+            .onFailure { logger.log("COLD ", "RideSafe non risponde: ${it.message}") }.getOrNull()
     }
 
     /** The last plan written ([logPlan]): the same one is not written again at every update. */

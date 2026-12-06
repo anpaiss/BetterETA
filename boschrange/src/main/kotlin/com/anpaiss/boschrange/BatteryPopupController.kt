@@ -48,6 +48,7 @@ class BatteryPopupController(
         val onTyre: (String) -> Unit = {},                      // a tap on the row: the new mounted pair
         val powerMore: Boolean? = null,                         // null = no PowerMore row
         val onPowerMore: (Boolean) -> Unit = {},                // a tap on the row: mounted or not
+        val mustTouch: Boolean = false,                         // SET only after the bar or −/+ moved: "-- %" until then
     )
 
     private val handler = Handler(Looper.getMainLooper())
@@ -94,14 +95,18 @@ class BatteryPopupController(
             progress = pct
             setPadding(dp(16f).toInt(), dp(12f).toInt(), dp(16f).toInt(), dp(12f).toInt())
         }
+        // Flow's number (Gemini 3.9.B.4): a SET without touching would save our own forecast as Flow's
+        var touched = !req.mustTouch
+        var btnSet: Button? = null
         fun setPct(p: Int, fromBar: Boolean = false) {
             pct = p.coerceIn(0, 100)
-            value.text = "$pct %"
+            value.text = if (touched) "$pct %" else "-- %"
             if (!fromBar) bar.progress = pct
+            btnSet?.let { it.isEnabled = touched; it.alpha = if (touched) 1f else 0.4f }
         }
         bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) setPct(p, fromBar = true) }
-            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) { touched = true; setPct(p, fromBar = true) } }
+            override fun onStartTrackingTouch(s: SeekBar?) { touched = true; setPct(pct, fromBar = true) }
             override fun onStopTrackingTouch(s: SeekBar?) {}
         })
         fun step(label: String, d: Int) = Button(context).apply {
@@ -109,7 +114,7 @@ class BatteryPopupController(
             setTextColor(Color.WHITE)
             textSize = 22f
             background = GradientDrawable().apply { cornerRadius = dp(6f); setColor(Color.parseColor("#424242")) }
-            setOnClickListener { setPct(pct + d) }
+            setOnClickListener { touched = true; setPct(pct + d) }
         }
         setPct(pct)
         val pickerRow = LinearLayout(context).apply {
@@ -227,7 +232,7 @@ class BatteryPopupController(
             addView(btnDone, lpBtn)
         }
 
-        val btnSet = Button(context).apply {
+        btnSet = Button(context).apply {
             text = context.getString(R.string.popup_set)
             setTextColor(Color.WHITE)
             textSize = 16f
@@ -254,6 +259,7 @@ class BatteryPopupController(
             val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             lp.setMargins(dp(4f).toInt(), dp(8f).toInt(), dp(4f).toInt(), 0)
             addView(btnSet, lp)
+            setPct(pct)
             addView(btnSkip, LinearLayout.LayoutParams(lp))
         }
 

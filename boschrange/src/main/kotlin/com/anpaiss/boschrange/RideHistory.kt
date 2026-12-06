@@ -18,6 +18,9 @@ class RideHistory(context: Context) {
     val historyFile = File(dir, "bosch_range_history.json")
     val currentFile = File(dir, "ride_current.json")
 
+    /** Histories that could not be read, set aside by [load] (Gemini 3.9.B.5): the settings page warns about them. */
+    fun brokenFiles(): List<File> = dir.listFiles { f -> f.name.startsWith(historyFile.name + ".broken-") }?.toList() ?: emptyList()
+
     @Synchronized
     fun saveCurrent(r: RideRecord) {
         writeAtomic(currentFile, r.toJson().toString(2))

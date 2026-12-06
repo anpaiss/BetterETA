@@ -1,5 +1,6 @@
 package com.anpaiss.boschrange
 
+import com.anpaiss.bettereta.RouteWaypoint
 import com.anpaiss.bettereta.Surface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -36,9 +37,38 @@ class ColdModelTest {
         val f = ColdModel.fit(rides, pirelli, 1.25)
         assertEquals(4, f.rides)
         assertEquals(1, f.tyreRides)
-        assertEquals(1.225, f.s15, 0.01)
+        // s15 from the three rides on the other tyres only (Gemini 3.9.B.1)
+        assertEquals(1.220, f.s15, 0.004)   // with the Pirelli ride inside: ~1.227
         assertTrue("Pirelli above 1: ${f.tyreFactor}", f.tyreFactor in 1.0..1.02)
         // at 3 °C, the cold of Palù on 6/12
         assertTrue("s at 3 °C ${f.s(3.0)}", f.s(3.0) in 1.36..1.40)
+    }
+
+    @Test fun `the garage's first minutes are left out of a ride's temperature`() {
+        val r = RideRecord(1L, 750.0, 1.25).apply {
+            setStart(100, assumed = false)
+            repeat(120) { tick(2.78, 0.0, Surface.PAVED, 5.0, model, 20.0) }   // 600 s still warm
+            repeat(120) { tick(2.78, 0.0, Surface.PAVED, 5.0, model, 4.0) }
+            riderWh = 123.4
+        }
+        assertEquals(12.0, r.temperatureC!!, 0.1)
+        assertEquals(4.0, r.temperatureRideC!!, 0.2)
+        val back = RideRecord.fromJson(r.toJson())
+        assertEquals(r.temperatureRideC!!, back.temperatureRideC!!, 0.05)
+        assertEquals(123.4, back.riderWh!!, 0.05)
+        // A ride saved before: no ride temperature, no rider energy
+        val old = RideRecord.fromJson(r.toJson().apply { remove("temperature_ride_c"); remove("rider_wh") })
+        assertEquals(null, old.temperatureRideC)
+        assertEquals(null, old.riderWh)
+    }
+
+    @Test fun `the air of a route at half its length, at the height of its climbing`() {
+        // 10 km flat in the valley at 500 m, then 5 km climbing to 1500 m: the vertices thick in the valley
+        val valley = (0..100).map { RouteWaypoint(46.0, 11.0 + it * 0.0013, 500.0) }
+        val climb = (1..10).map { RouteWaypoint(46.0, 11.13 + it * 0.0065, 500.0 + it * 100.0) }
+        val (_, lon, ele) = ColdModel.airPoint(valley + climb)!!
+        assertEquals(1000.0, ele, 1.0)            // the plain mean of the vertices would say ~590 m
+        assertTrue("half the length, not the middle vertex: $lon", lon > 11.09 && lon < 11.11)
+        assertEquals(500.0, ColdModel.airPoint(valley)!!.third, 1e-6)
     }
 }

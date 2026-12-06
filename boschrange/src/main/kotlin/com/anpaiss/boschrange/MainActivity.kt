@@ -153,6 +153,7 @@ class MainActivity : AppCompatActivity() {
         }
         val history = RideHistory(this)
         val rides = history.load().asReversed()
+        val broken = history.brokenFiles()
         refreshTyres(rides)
         val fmt = SimpleDateFormat("dd/MM HH:mm", Locale.ITALY)
         tvHistory.text = if (rides.isEmpty()) "No rides yet.\n${history.historyFile.absolutePath}" else
@@ -165,6 +166,8 @@ class MainActivity : AppCompatActivity() {
                     (if (r.routeUnclassifiedPct > 0.0) "  unk ${r.routeUnclassifiedPct.toInt()}%" else "") +
                     (if (r.validForRegression) "" else "  [excluded]")
             } + "\n${rides.size} rides, ${rides.count { it.validForRegression }} valid for the regression (start confirmed and arrival entered)\n${history.historyFile.absolutePath}"
+        if (broken.isNotEmpty()) tvHistory.text = "⚠ ${broken.size} unreadable history file(s) set aside, the rides in them are not counted: " +
+            broken.joinToString { it.name } + "\n\n" + tvHistory.text
     }
 
     private fun refreshTyres(rides: List<RideRecord>) {
