@@ -58,9 +58,10 @@ class MainActivity : AppCompatActivity() {
         tvBike = label("")
         root.addView(tvBike)
         root.addView(CheckBox(this).apply {
-            text = "I own a PowerMore 250 Wh: the start popup asks whether it is on the bike today (OFF by default, ON = 1000 Wh instead of 750)"
+            text = "I own a PowerMore 250 Wh: the start popup asks whether it is on the bike today (ON = 1000 Wh instead of 750); " +
+                "the plan before the ride uses the last answer, OFF until the first one"
             isChecked = prefs.powerMoreOwned
-            setOnCheckedChangeListener { _, on -> prefs.powerMoreOwned = on }
+            setOnCheckedChangeListener { _, on -> prefs.powerMoreOwned = on; refresh() }
         })
         root.addView(label("Alert when the arrival estimate drops below:"))
         root.addView(Spinner(this).apply {

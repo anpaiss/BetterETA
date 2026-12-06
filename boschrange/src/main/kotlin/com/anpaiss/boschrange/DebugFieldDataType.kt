@@ -77,6 +77,8 @@ data class DebugState(
     val historyRides: Int = 0,
     val historyValid: Int = 0,
     val historyComparable: Int = 0,
+    /** The Karoo's units (distance, elevation imperial): part of the state so a change draws the fields again at once. */
+    val units: Pair<Boolean, Boolean> = false to false,
 ) {
     /**
      * The battery % the fields show: the bike's own while BoschData sends it, the model's estimate

@@ -1014,7 +1014,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             extraClimbM = f?.extraClimbM ?: 0.0, remainingKm = f?.remainingKm ?: 0.0, remainingAscentM = f?.remainingAscentM ?: 0.0,
             thresholdPct = prefs.alertThresholdPct, planningPct = planningPct,
             liveSoc = if (liveFresh()) liveSoc else -1, bikeConnected = bikeConnected,
-            historyRides = nRides, historyValid = nValid, historyComparable = nComparable)
+            historyRides = nRides, historyValid = nValid, historyComparable = nComparable, units = com.anpaiss.bettereta.Units.flow.value)
         val lastUpdate = r?.manualUpdates?.lastOrNull()
         debugState.value = if (r == null) base else base.copy(
             rideOpen = true, startPct = r.startPct, startAssumed = r.startAssumed, condition = r.condition,
@@ -1031,7 +1031,8 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
     /** Snapshot for the app screen. */
     fun openRideSummary(): String? {
         val r = synchronized(lock) { ride } ?: return null
-        return "Open ride: ${"%.1f".format(r.distanceKm)} km, D+ ${r.ascentIntegratedM.toInt()} m, " +
+        val u = com.anpaiss.bettereta.Units
+        return "Open ride: ${u.km1(r.distanceKm * 1000.0)}, D+ ${u.elevation(r.ascentIntegratedM)}, " +
             "${"%.0f".format(r.whEstimated)} Wh estimated, now ${"%.0f".format(r.estimatedPct())} % (start ${r.startPct} %)" +
             (forecast?.let { ", arrival ${"%.0f".format(it.arrivalPct)} ± ${"%.0f".format(it.halfBandPct)} %" } ?: ", no route")
     }
