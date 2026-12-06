@@ -75,6 +75,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val consumerIds = mutableListOf<String>()
     private var tickerJob: Job? = null
+    private var subscribed = false
     private var startPopupJob: Job? = null
 
     private val debugState = MutableStateFlow(DebugState())
@@ -233,7 +234,10 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         publishDebug()
 
         karooSystem = KarooSystemService(applicationContext)
-        karooSystem.connect { _ ->
+        // karoo-ext registers the consumers again by itself after a reconnect and calls this again: once only,
+        // or every reconnect added a second set of consumers and a second ticker (as in BetterETA, Gemini 13.A.2)
+        karooSystem.connect { connected ->
+            if (!connected || synchronized(consumerIds) { subscribed.also { subscribed = true } }) return@connect
             consumerIds += karooSystem.addConsumer(RideState.Params, { _ -> }, {}) { state: RideState -> onRideState(state) }
             consumerIds += karooSystem.addConsumer(ActiveRidePage.Params, { _ -> }, {}) { ev: ActiveRidePage ->
                 visibleDataTypeIds.value = ev.page.elements.map { it.dataTypeId }.toSet()
