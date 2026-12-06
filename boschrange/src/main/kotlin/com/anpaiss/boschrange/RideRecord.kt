@@ -100,6 +100,9 @@ class RideRecord(
     var notes: String = ""
 
     val temperatureC: Double? get() = if (temperatureN > 0) temperatureSum / temperatureN else null
+    /** The prior for the cold of the day ([ColdModel]): the planned temperature, then the one measured riding. Null = [sUsed]. */
+    var sCold: Double? = null
+    fun sPrior(): Double = sCold ?: sUsed
     val whEstimated: Double get() = whMech * sForecast()
     /** Battery actually spent, only when both ends were entered by the rider. */
     val whReal: Double? get() = if (startAssumed) null else arrivalPct?.let { (startPct - it) / 100.0 * capacityWh }
@@ -127,9 +130,9 @@ class RideRecord(
 
     /** The s the estimate and the forecast use: the prior until the first entry, then blended with [sToday]. */
     fun sForecast(): Double {
-        val today = sToday() ?: return sUsed
+        val today = sToday() ?: return sPrior()
         val w = sTodayWeight()
-        return sUsed * (1.0 - w) + today * w
+        return sPrior() * (1.0 - w) + today * w
     }
 
     /** The % read at the start: the anchor goes back to km 0 even when SET comes minutes later. */
@@ -171,6 +174,7 @@ class RideRecord(
         put("surface_complete", surfaceComplete ?: JSONObject.NULL)
         put("capacity_wh", capacityWh)
         put("s_used", sUsed)
+        put("s_cold", sCold ?: JSONObject.NULL)
         put("start_pct", startPct)
         put("start_assumed", startAssumed)
         put("arrival_pct", arrivalPct ?: JSONObject.NULL)
@@ -255,6 +259,7 @@ class RideRecord(
             r.whMech = o.optDouble("wh_mech", 0.0)
             r.anchorPct = o.optDouble("anchor_pct", r.startPct.toDouble())
             r.anchorWhMech = o.optDouble("anchor_wh_mech", 0.0)
+            r.sCold = if (o.isNull("s_cold")) null else o.optDouble("s_cold").takeIf { !it.isNaN() }
             r.flowRiderSharePct = if (o.isNull("flow_rider_share_pct")) null else o.getDouble("flow_rider_share_pct")
             r.flowKmByMode = o.optJSONObject("flow_km_by_mode")?.let { m -> m.keys().asSequence().associateWith { m.getDouble(it) } }
             r.flowPredStartPct = if (o.isNull("flow_pred_start_pct")) null else o.getInt("flow_pred_start_pct")
