@@ -134,6 +134,8 @@ class RideRecord(
 
     /** The % read at the start: the anchor goes back to km 0 even when SET comes minutes later. */
     fun setStart(pct: Int, assumed: Boolean) {
+        // Our forecast at the start was made from the start assumed: moved to the real one (25/10: 77 % from 100, start 70)
+        ourPredStartPct = ourPredStartPct?.let { it + pct - startPct }
         startPct = pct; startAssumed = assumed
         anchorPct = pct.toDouble(); anchorWhMech = 0.0
     }
@@ -182,6 +184,7 @@ class RideRecord(
         put("descent_karoo_m", r0(descentM))
         put("ascent_integrated_m", r0(ascentIntegratedM))
         put("temperature_c", temperatureC?.let { r1(it) } ?: JSONObject.NULL)
+        put("temperature_n", temperatureN)
         put("seconds_by_grade", JSONObject().apply { GRADE_BANDS.forEachIndexed { i, b -> put(b, r0(secondsByGrade[i])) } })
         put("km_by_surface", JSONObject().apply { Surface.entries.forEach { put(it.name, r1(kmBySurface[it.ordinal])) } })
         put("ascent_by_surface_m", JSONObject().apply { Surface.entries.forEach { put(it.name, r0(ascentBySurface[it.ordinal])) } })
@@ -244,7 +247,8 @@ class RideRecord(
             r.ascentM = o.optDouble("ascent_karoo_m", -1.0)
             r.descentM = o.optDouble("descent_karoo_m", -1.0)
             r.ascentIntegratedM = o.optDouble("ascent_integrated_m", 0.0)
-            if (!o.isNull("temperature_c")) { r.temperatureSum = o.getDouble("temperature_c"); r.temperatureN = 1 }
+            // The weight of the mean too: after a restart mid-ride one sample must not count as the hours before (Gemini)
+            if (!o.isNull("temperature_c")) { r.temperatureN = o.optInt("temperature_n", 1).coerceAtLeast(1); r.temperatureSum = o.getDouble("temperature_c") * r.temperatureN }
             o.optJSONObject("seconds_by_grade")?.let { g -> GRADE_BANDS.forEachIndexed { i, b -> r.secondsByGrade[i] = g.optDouble(b, 0.0) } }
             o.optJSONObject("km_by_surface")?.let { g -> Surface.entries.forEach { r.kmBySurface[it.ordinal] = g.optDouble(it.name, 0.0) } }
             o.optJSONObject("ascent_by_surface_m")?.let { g -> Surface.entries.forEach { r.ascentBySurface[it.ordinal] = g.optDouble(it.name, 0.0) } }

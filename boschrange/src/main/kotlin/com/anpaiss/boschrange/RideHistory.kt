@@ -20,7 +20,17 @@ class RideHistory(context: Context) {
 
     @Synchronized
     fun saveCurrent(r: RideRecord) {
-        currentFile.writeText(r.toJson().toString(2))
+        writeAtomic(currentFile, r.toJson().toString(2))
+    }
+
+    /**
+     * Written to a .tmp and renamed (Gemini, 6/12/2026): a Karoo switched off mid-write left a cut JSON, and the
+     * next load read it as empty, so the whole history went with the next append. The history also keeps a .bak.
+     */
+    private fun writeAtomic(f: File, text: String) {
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) f.writeText(text) }
     }
 
     @Synchronized
@@ -32,18 +42,29 @@ class RideHistory(context: Context) {
 
     @Synchronized
     fun append(r: RideRecord) {
-        val arr = loadArray()
+        // Neither the history nor its .bak reads: kept aside, never written over
+        val arr = runCatching { loadArray() }.getOrElse {
+            historyFile.renameTo(File(dir, historyFile.name + ".broken-" + System.currentTimeMillis())); JSONArray()
+        }
         arr.put(r.toJson())
-        historyFile.writeText(arr.toString(2))
+        // The .bak only from a history that reads
+        if (historyFile.isFile && runCatching { JSONArray(historyFile.readText()) }.isSuccess)
+            historyFile.copyTo(File(dir, historyFile.name + ".bak"), overwrite = true)
+        writeAtomic(historyFile, arr.toString(2))
         currentFile.delete()
     }
 
     @Synchronized
     fun load(): List<RideRecord> {
-        val arr = loadArray()
+        val arr = runCatching { loadArray() }.getOrElse { JSONArray() }
         return (0 until arr.length()).mapNotNull { i -> runCatching { RideRecord.fromJson(arr.getJSONObject(i)) }.getOrNull() }
     }
 
-    private fun loadArray(): JSONArray =
-        runCatching { if (historyFile.isFile) JSONArray(historyFile.readText()) else null }.getOrNull() ?: JSONArray()
+    /** The history; when it does not read (cut by a switch-off), the .bak: never an empty history over a full one. */
+    private fun loadArray(): JSONArray {
+        if (!historyFile.isFile) return JSONArray()
+        runCatching { return JSONArray(historyFile.readText()) }
+        val bak = File(dir, historyFile.name + ".bak")
+        return runCatching { JSONArray(bak.readText()) }.getOrElse { throw IllegalStateException("history unreadable, .bak too: not overwritten") }
+    }
 }

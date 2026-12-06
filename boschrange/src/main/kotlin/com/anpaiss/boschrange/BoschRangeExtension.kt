@@ -28,6 +28,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -97,6 +98,8 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
     @Volatile private var routeTotalDistM = -1.0
     @Volatile private var routeAscentM = -1.0
     @Volatile private var routeName = ""
+    private var classifyJob: Job? = null
+    private var planJob: Job? = null
     @Volatile private var hasRoute = false
     @Volatile private var routeUnclassifiedPct = -1.0
     @Volatile private var surfaceComplete: Boolean? = null
@@ -646,7 +649,9 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         routeName = name; routeTotalDistM = dist; routeAscentM = ascent
         synchronized(lock) { ride?.let { if (it.routeAscentM < 0) { it.routeName = name; it.routeDistanceM = dist; it.routeAscentM = ascent } } }
         logger.log("ROUTE", "'$name': ${wps.size} waypoint, ${(dist / 1000).let { "%.1f".format(it) }} km, D+ profilo ${ascent.toInt()} m")
-        scope.launch {
+        // A route loaded right after another: the older one's surfaces must not land on the new one (Gemini, 6/12/2026)
+        classifyJob?.cancel()
+        classifyJob = scope.launch {
             pipeline.setRoute(wps)
             hasRoute = wps.size >= 2
             // A destination route has no routeDistance: the forecast and the position on the route need the length
@@ -654,6 +659,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             updateForecast()
             publishDebug()
             val r = surfaceClassifier.classify(wps)
+            ensureActive()
             val unclassified: Double
             if (r != null) {
                 pipeline.applySurfaces(r.surfaces, r.wayKeys)
@@ -674,6 +680,8 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             }
             synchronized(lock) { ride?.let { it.routeUnclassifiedPct = unclassified; it.surfaceComplete = surfaceComplete } }
             updateForecast()
+            // Our forecast at the start, set at the first tick, was still without the surfaces: the one with them (Gemini)
+            forecast?.let { f -> synchronized(lock) { ride?.let { if (it.distanceKm < 0.5) it.ourPredStartPct = f.arrivalPct } } }
             publishDebug()
         }
     }
@@ -752,10 +760,13 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
 
     private val planReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: android.content.Context, i: android.content.Intent) {
-            val id = i.getStringExtra("id") ?: return
-            val count = i.getIntExtra("count", 0)
-            val startPct = i.getIntExtra("start", 100)
-            scope.launch { planRoutes(id, count, startPct) }
+            // Anyone can send it (it is exported for adb): only a plain id, at most 30 routes, a start between 0 and 100
+            val id = i.getStringExtra("id")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,40}")) } ?: return
+            val count = i.getIntExtra("count", 0).coerceIn(0, 30)
+            val startPct = i.getIntExtra("start", 100).coerceIn(0, 100)
+            // A new Forecast stops the one before: the two would write the same plan.txt
+            planJob?.cancel()
+            planJob = scope.launch(Dispatchers.IO) { planRoutes(id, count, startPct) }
         }
     }
 
@@ -766,7 +777,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
      * every route: `id=`, `total=`, `done=`, then `route=n|arrival %|± %|battery Wh`.
      */
     private suspend fun planRoutes(id: String, count: Int, startPct: Int) {
-        val dir = java.io.File(getExternalFilesDir(null), PLAN_DIR)
+        val dir = java.io.File(getExternalFilesDir(null), PLAN_DIR).apply { mkdirs() }
         val out = java.io.File(dir, "plan.txt")
         val rows = ArrayList<String>()
         val s = prefs.sCoefficient
@@ -778,6 +789,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         }
         write(0)
         for (n in 0 until count) {
+            kotlin.coroutines.coroutineContext.ensureActive()
             val f = java.io.File(dir, "${id}_$n.txt")
             runCatching {
                 val lines = f.readLines()

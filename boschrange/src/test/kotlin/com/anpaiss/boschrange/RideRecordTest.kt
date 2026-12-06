@@ -149,4 +149,20 @@ class RideRecordTest {
         assertEquals(12.5, back.routeUnclassifiedPct, 0.0)
         assertEquals(false, back.surfaceComplete)
     }
+
+    @Test fun `our start forecast follows the real start when it comes after the first tick`() {
+        val r = RideRecord(1L, 750.0, 1.25)
+        r.setStart(100, assumed = true)
+        r.ourPredStartPct = 77.0
+        r.setStart(70, assumed = false)
+        assertEquals(47.0, r.ourPredStartPct!!, 1e-9)
+    }
+
+    @Test fun `the temperature keeps its weight across a restart`() {
+        val r = RideRecord(1L, 750.0, 1.25)
+        repeat(100) { r.tick(2.78, 5.0, Surface.GRAVEL, 5.0, model, 15.0) }
+        val back = RideRecord.fromJson(JSONObject(r.toJson().toString()))
+        back.tick(2.78, 5.0, Surface.GRAVEL, 5.0, model, 5.0)
+        assertEquals((15.0 * 100 + 5.0) / 101, back.temperatureC!!, 1e-6)
+    }
 }
