@@ -19,9 +19,9 @@ class ColdModelTest {
         this.tyres = tyres
     }
 
-    @Test fun `the factor is flat above 15 degrees, plus 1 percent a degree below, capped`() {
+    @Test fun `the factor is flat above 15 degrees, plus 2 percent a degree below, capped`() {
         assertEquals(1.0, ColdModel.factor(25.0), 1e-9)
-        assertEquals(1.10, ColdModel.factor(5.0), 1e-9)
+        assertEquals(1.20, ColdModel.factor(5.0), 1e-9)
         assertEquals(ColdModel.MAX_FACTOR, ColdModel.factor(-40.0), 1e-9)
         assertEquals(1.0, ColdModel.factor(null), 1e-9)
     }
@@ -29,19 +29,20 @@ class ColdModelTest {
     @Test fun `without rides the settings' s is kept on the settings' days`() {
         val f = ColdModel.fit(emptyList(), null, 1.25)
         assertEquals(1.25, f.s(null), 1e-9)
-        assertEquals(1.25 / 1.03 * 1.10, f.s(5.0), 1e-9)
+        assertEquals(1.25 / 1.06 * 1.20, f.s(5.0), 1e-9)
     }
 
-    @Test fun `Andrea's four rides, brought to 15 degrees, and the Pirelli a little above`() {
+    @Test fun `Andrea's four rides, brought to 15 degrees, the cold explains the Pirelli ride`() {
         val rides = listOf(ride(1.24, 12.4), ride(1.31, 9.3), ride(1.28, 8.2), ride(1.36, 6.2, pirelli))
         val f = ColdModel.fit(rides, pirelli, 1.25)
         assertEquals(4, f.rides)
         assertEquals(1, f.tyreRides)
         // s15 from the three rides on the other tyres only (Gemini 3.9.B.1)
-        assertEquals(1.220, f.s15, 0.004)   // with the Pirelli ride inside: ~1.227
-        assertTrue("Pirelli above 1: ${f.tyreFactor}", f.tyreFactor in 1.0..1.02)
+        assertEquals(1.164, f.s15, 0.004)   // +1 %/°C until 7/12/2026: 1.220
+        // +2 %/°C: the Pirelli at 6 °C sit where the cold puts them (with +1 %/°C they were 1-2 % above)
+        assertTrue("Pirelli about 1: ${f.tyreFactor}", f.tyreFactor in 0.98..1.02)
         // at 3 °C, the cold of Palù on 6/12
-        assertTrue("s at 3 °C ${f.s(3.0)}", f.s(3.0) in 1.36..1.40)
+        assertTrue("s at 3 °C ${f.s(3.0)}", f.s(3.0) in 1.44..1.48)
     }
 
     @Test fun `the garage's first minutes are left out of a ride's temperature`() {

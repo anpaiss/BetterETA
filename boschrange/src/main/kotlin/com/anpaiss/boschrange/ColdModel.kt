@@ -20,11 +20,16 @@ import kotlin.math.sqrt
  * factor would shrink towards 1 as they grow (Gemini 3.9.B.1). A ride's temperature is the one after its first
  * minutes ([RideRecord.temperatureRideC]), the whole average for the rides before 6/12/2026.
  * With fewer than [MIN_RIDES] rides, s15 is the s of the settings (set at about [SETTINGS_TEMP_C]) brought to 15 °C.
- * K_T is fixed for now, +1 % per degree: to learn it the rides must span 8–10 °C on the same tyres.
+ * K_T is fixed for now, +2 % per degree (was +1 % until 7/12/2026): to learn it the rides must span 8–10 °C on the
+ * same tyres. Two views of the five rides of 18/10–7/12 (4–12 °C) agree on it: our own Wh real / Wh mechanical brought to
+ * 15 °C is flattest at 0.015–0.020 (left out one at a time, 1.9 % off the energy against 2.8 % at 0.010), and Flow's
+ * mechanical estimate, which knows nothing of the tyres, falls short by 11 % at 9 °C, 14 % at 6 °C, 21 % at 4 °C
+ * (Andrea's report of 7/12/2026), flat at 0.020. The tyres are still mixed in (Kryptotal in the warmer rides, Red Claw
+ * in the colder ones), and 7/12 had a long pause in the cold.
  */
 object ColdModel {
     const val KNEE_C = 15.0
-    const val K_T = 0.010
+    const val K_T = 0.020
     const val MAX_FACTOR = 1.35
     const val MIN_RIDES = 3
     /** The s of the settings was set on the rides of 10 and 11 October, about 12 °C. */
