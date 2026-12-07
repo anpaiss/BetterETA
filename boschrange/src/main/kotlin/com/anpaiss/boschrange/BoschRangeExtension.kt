@@ -146,11 +146,12 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
 
     companion object {
         private const val TICK_MS              = 5_000L
-        // Popups never at the same time as BetterETA's MTA popup (same overlay, same
-        // place on the screen): the MTA comes 10-210 s after the start (it waits for a
-        // located ETA) and stays 45 s, so the start popup comes at 4.5 min; after a
-        // stop of 5+ min the MTA is re-proposed at once, so ours waits 60 s.
-        private const val START_POPUP_DELAY_MS = 270_000L
+        // The start reminder after BetterETA's MTA popup: that one asks within a second or two of a start with a
+        // route (located at once standing at home), and PopupTurn holds ours while it is on screen. The 4.5 min of
+        // 13/10 were from before PopupTurn (14/11): they brought the popup with the rider already riding.
+        // After a stop of 5+ min the MTA is re-proposed at once, so ours waits 60 s.
+        private const val START_REMINDER_DELAY_MS = 15_000L
+        private const val START_REMINDER_SHOW_MS  = 15_000L
         private const val STOP_POPUP_DELAY_MS  = 60_000L
         private const val LONG_STOP_MS         = 5 * 60_000L
         private const val STOP_POPUP_DEDUP_MS  = 2 * 60_000L
@@ -411,50 +412,17 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         publishDebug()
         logger.log("RIDE ", "Nuovo giro: capacità ${r.capacityWh} Wh, s=${r.sUsed}, partenza $plannedStart %${if (live) " dalla bici" else ""}, route '${routeName}' D+ ${routeAscentM.toInt()} m" +
             (if (prefs.tyresEnabled) ", gomme ${r.tyres?.name() ?: "non impostate"}" else ""))
+        // No question at the start (Andrea, 7/12/2026: two stops in the first 100 m, gloves off and on): the start is
+        // the bike's %, else taken as 100 % and put right by the bike or a later popup; PowerMore as at the last ride.
+        // While the Flow study is open only its reminder, after BetterETA's arrival-time popup, closing by itself.
         startPopupJob?.cancel()
-        if (live && !prefs.powerMoreOwned && !flowStudyOpen()) return
+        if (!flowStudyOpen()) return
         startPopupJob = scope.launch {
-            delay(START_POPUP_DELAY_MS)
-            // Paused when the delay ran out (standing at the start, 24/10/2026): the popup used to be dropped
-            // and the start stayed unconfirmed for the whole ride. Wait for the ride to move again instead.
-            while (rideState !is RideState.Recording) delay(1_000L)
-            // The bike gives the start %: only the PowerMore question is left
-            if (synchronized(lock) { ride?.startAssumed } == false) {
-                // During the Flow study: Flow's number itself, with the PowerMore row (Andrea, 6/12/2026)
-                if (flowStudyOpen() && r.flowPredStartPct == null) { askFlowStart(r, withPowerMore = true); return@launch }
-                if (!prefs.powerMoreOwned) return@launch
-                askBattery(getString(R.string.popup_title_powermore), null, withCondition = false, withPowerMore = true) { _, _ -> }
-                return@launch
-            }
-            askBattery(getString(R.string.popup_title_start), plannedStart, withCondition = prefs.tyresEnabled && prefs.conditionEnabled, withTyres = true,
-                withPowerMore = true,
-                onTimeout = {
-                    logger.log("RIDE ", "Partenza $plannedStart % confermata per timeout")
-                    synchronized(lock) { ride?.setStart(plannedStart, assumed = false) }
-                    saveCurrent()
-                    publishDebug()
-                }) { pct, cond ->
-                synchronized(lock) { ride?.let { it.setStart(pct, assumed = false); if (cond != null) it.condition = cond } }
-                saveCurrent()
-                publishDebug()
-                if (flowStudyOpen() && r.flowPredStartPct == null) askFlowStart(r, withPowerMore = false)
-            }
-        }
-    }
-
-    /**
-     * Flow's own forecast at the start, in Sport, as the rider read it in the Flow app (Andrea, 6/12/2026): the
-     * comparison with Flow needs that number, and screenshots were never typed in. The slider starts on our own
-     * forecast; a timeout or a skip saves nothing.
-     */
-    private fun askFlowStart(r: RideRecord, withPowerMore: Boolean) {
-        val ours = forecast?.arrivalPct
-        askBattery(getString(R.string.popup_title_flow_pct), (ours?.let { Math.round(it).toInt() } ?: 50).coerceIn(0, 100),
-            withCondition = false, withPowerMore = withPowerMore, mustTouch = true) { pct, _ ->
-            synchronized(lock) { r.flowPredStartPct = pct; r.flowShotStartMs = System.currentTimeMillis(); r.flowShotStartKm = r.distanceKm }
-            logger.log("FLOW ", "Flow Sport alla partenza: $pct % (nostra ${ours?.let { "%.0f".format(it) } ?: "?"} %)")
-            saveCurrent()
-            publishDebug()
+            delay(START_REMINDER_DELAY_MS)
+            askBattery(getString(R.string.popup_title_flow), null, withCondition = false,
+                reminder = getString(R.string.reminder_flow_start),
+                onReminderDone = { flowShot(r) { it.flowShotStartMs = System.currentTimeMillis(); it.flowShotStartKm = it.distanceKm } },
+                showMs = START_REMINDER_SHOW_MS) { _, _ -> }
         }
     }
 
@@ -636,7 +604,8 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
     private fun askBattery(title: String, initial: Int?, withCondition: Boolean, withTyres: Boolean = false, withPowerMore: Boolean = false,
                            mustTouch: Boolean = false,
                            reminder: String? = null, onReminderDone: () -> Unit = {},
-                           onSkip: () -> Unit = {}, onTimeout: (() -> Unit)? = null, onSet: (Int, Condition?) -> Unit) {
+                           onSkip: () -> Unit = {}, onTimeout: (() -> Unit)? = null,
+                           showMs: Long = BatteryPopupController.AUTO_DISMISS_MS, onSet: (Int, Condition?) -> Unit) {
         if (!popup.canShow()) {
             logger.log("POPUP", "Permesso overlay assente: '$title' non chiesto")
             if (!overlayAlertShown) {
@@ -665,7 +634,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             sampleLog.note(System.currentTimeMillis(), "powermore=${if (on) "on" else "off"} capacity=${Prefs.capacityWh(on)}")
             saveCurrent()
             scope.launch { updateForecast(); resetStartPrediction(); publishDebug() }
-        }, mustTouch))
+        }, mustTouch, showMs))
     }
 
     /** Our forecast at the start follows what changed it while still there: surfaces, PowerMore, tyres (Gemini). */

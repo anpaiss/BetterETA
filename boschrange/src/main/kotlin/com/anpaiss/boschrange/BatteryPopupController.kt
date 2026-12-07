@@ -49,6 +49,7 @@ class BatteryPopupController(
         val powerMore: Boolean? = null,                         // null = no PowerMore row
         val onPowerMore: (Boolean) -> Unit = {},                // a tap on the row: mounted or not
         val mustTouch: Boolean = false,                         // SET only after the bar or −/+ moved: "-- %" until then
+        val showMs: Long = AUTO_DISMISS_MS,                     // on screen at most this long
     )
 
     private val handler = Handler(Looper.getMainLooper())
@@ -57,13 +58,13 @@ class BatteryPopupController(
     private val turn = PopupTurn(context, "boschrange.battery") { logger.log("POPUP", it) }
 
     companion object {
-        private const val AUTO_DISMISS_MS = 45_000L
+        const val AUTO_DISMISS_MS = 45_000L
     }
 
     fun canShow(): Boolean = Settings.canDrawOverlays(context)
 
     /** Shows the popup; any thread. A popup already on screen is replaced (its request is skipped). */
-    fun show(req: Request) { turn.request(PopupTurn.PRIORITY_BATTERY, AUTO_DISMISS_MS) { showOnMain(req) } }
+    fun show(req: Request) { turn.request(PopupTurn.PRIORITY_BATTERY, req.showMs) { showOnMain(req) } }
 
     fun hide() { handler.post { removeCurrent() } }
 
@@ -307,7 +308,7 @@ class BatteryPopupController(
                         logger.log("POPUP", "${req.title} → chiuso per timeout")
                         req.onTimeout()
                     }
-                }, AUTO_DISMISS_MS)
+                }, req.showMs)
                 onShown()
             }
             .onFailure { e ->
