@@ -81,4 +81,20 @@ class FarthestPointTest {
         p.setRoute(out + out.reversed().drop(1))
         assertApprox(2224.0, p.distanceToFarthestPointM(), 20.0)
     }
+
+    @Test
+    fun `a loop whose top is a bump near the start keeps the farthest point`() = runBlocking {
+        // A bump 150 m up 1.1 km out, then a long flat loop: the farthest point, not the bump
+        val wps = listOf(
+            RouteWaypoint(45.000, 9.000, 500.0),
+            RouteWaypoint(45.010, 9.000, 650.0),    // the bump, ~1.1 km of ~13 km
+            RouteWaypoint(45.040, 9.000, 500.0),
+            RouteWaypoint(45.040, 9.040, 500.0),    // farthest from home
+            RouteWaypoint(45.000, 9.040, 500.0),
+            RouteWaypoint(45.000, 9.001, 500.0),
+        )
+        val p = SegmentPipeline()
+        p.setRoute(wps)
+        assertApprox(4448.0 + 3146.0, p.distanceToFarthestPointM(), 30.0)
+    }
 }

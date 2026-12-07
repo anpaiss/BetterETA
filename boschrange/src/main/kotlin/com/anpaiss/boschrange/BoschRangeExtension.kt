@@ -158,7 +158,6 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         private const val RESUME_OPEN_RIDE_MS  = 6 * 3_600_000L   // an open ride older than this is a leftover
         private const val PLANNING_VALID_MS    = 3_600_000L       // a planned start % older than this is forgotten
         private const val LOW_ALERT_MIN_KM     = 0.5              // no "below threshold" alert before the ride has settled
-        private const val LIVE_FRESH_MS        = 10 * 60_000L     // a bike % older than this is not the current one (bike off)
         private const val LIVE_START_MAX_WH    = 5.0              // a first bike % with less mechanical Wh than this is still the start
         @Volatile var instance: BoschRangeExtension? = null
         const val BOSCH_DATA_PACKAGE = "com.anpaiss.boschdata"
@@ -181,9 +180,9 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
     }
 
     override val types: List<DataTypeImpl> by lazy { listOf(
-        RangeFieldDataType(extension, "compact", RangeFieldDataType.Kind.COMPACT, debugState, visibleDataTypeIds),
-        RangeFieldDataType(extension, "margin", RangeFieldDataType.Kind.MARGIN, debugState, visibleDataTypeIds),
-        RangeFieldDataType(extension, "extra_climb", RangeFieldDataType.Kind.EXTRA_CLIMB, debugState, visibleDataTypeIds),
+        RangeFieldDataType(extension, "compact", RangeFieldDataType.Kind.COMPACT, debugState, visibleDataTypeIds) { logger.log("FIELD", it) },
+        RangeFieldDataType(extension, "margin", RangeFieldDataType.Kind.MARGIN, debugState, visibleDataTypeIds) { logger.log("FIELD", it) },
+        RangeFieldDataType(extension, "extra_climb", RangeFieldDataType.Kind.EXTRA_CLIMB, debugState, visibleDataTypeIds) { logger.log("FIELD", it) },
         RangePageDataType(extension, debugState, visibleDataTypeIds),
         DebugFieldDataType(extension, state = debugState, visibleDataTypeIds = visibleDataTypeIds),
     ) }
@@ -309,7 +308,12 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         avg
     }
 
-    private fun liveFresh(): Boolean = liveSoc >= 0 && System.currentTimeMillis() - liveSocMs < LIVE_FRESH_MS
+    /**
+     * The bike's % is the current one while BoschData streams it: the stream stays Streaming with the bike on even
+     * when the % stands still (a pause), and turns NotAvailable when the bike goes. An age limit asked "Battery now?"
+     * after every 10 min pause with the bike on (Panarotta, 7/12/2026; Gemini 17.D).
+     */
+    private fun liveFresh(): Boolean = bikeConnected && liveSoc >= 0
 
     /**
      * The % the bike displays, at every change. Without a ride it is the start the
@@ -489,6 +493,8 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         scope.launch {
             delay(STOP_POPUP_DELAY_MS)
             if (rideState !is RideState.Recording || synchronized(lock) { ride } !== r) return@launch
+            // the bike, off in the long stop, came back on in the meantime: it says the % itself
+            if (liveFresh()) { logger.log("LDI  ", "Bici ricollegata dopo la sosta, nessun popup"); return@launch }
             askBattery(getString(R.string.popup_title_now), Math.round(r.estimatedPct()).toInt().coerceIn(0, 100), withCondition = false,
             reminder = getString(R.string.reminder_flow_mid),
             onReminderDone = { flowShot(r) { it.flowShotMidMs = System.currentTimeMillis(); it.flowShotMidKm = it.distanceKm

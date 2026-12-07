@@ -41,6 +41,8 @@ class RangeFieldDataType(
     private val kind: Kind,
     private val state: StateFlow<DebugState>,
     private val visibleDataTypeIds: StateFlow<Set<String>?>,
+    /** Stream start, values sent and stop: BigFields showed the first value all ride long (7/12/2026, Gemini 17.D). */
+    private val log: (String) -> Unit = {},
 ) : DataTypeImpl(extension, typeId) {
 
     enum class Kind { COMPACT, MARGIN, EXTRA_CLIMB }
@@ -60,6 +62,7 @@ class RangeFieldDataType(
 
     override fun startStream(emitter: Emitter<StreamState>) {
         val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        log("stream $typeId: start")
         scope.launch {
             state.map { s ->
                 when (kind) {
@@ -68,11 +71,12 @@ class RangeFieldDataType(
                     Kind.EXTRA_CLIMB -> s.arrivalPct?.let { s.extraClimbM }
                 }?.let { Math.round(it).toDouble() }
             }.distinctUntilChanged().collect { v ->
+                log("stream $typeId: $v")
                 emitter.onNext(if (v == null) StreamState.NotAvailable
                     else StreamState.Streaming(DataPoint(dataTypeId, mapOf(DataType.Field.SINGLE to v))))
             }
         }
-        emitter.setCancellable { scope.cancel() }
+        emitter.setCancellable { log("stream $typeId: stop"); scope.cancel() }
     }
 
     override fun startView(context: Context, config: ViewConfig, emitter: ViewEmitter) {

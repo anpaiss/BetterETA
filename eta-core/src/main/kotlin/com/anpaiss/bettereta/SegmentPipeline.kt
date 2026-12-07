@@ -501,7 +501,10 @@ class SegmentPipeline(
         // to Levico, 13 km past the top)
         val end = pts.last()
         val top = pts.indices.maxBy { pts[it].elevationM }
-        if (haversineM(start.lat, start.lon, end.lat, end.lon) <= LOOP_END_M && pts[top].elevationM - start.elevationM >= LOOP_CLIMB_M) {
+        // a top near either end (a bump just out of a hilltop start) is not where the rider turns (Gemini 17.D.3)
+        val total = cumDist.last()
+        if (haversineM(start.lat, start.lon, end.lat, end.lon) <= LOOP_END_M && pts[top].elevationM - start.elevationM >= LOOP_CLIMB_M &&
+            cumDist[top] in 0.15 * total..0.85 * total) {
             // an out-and-back goes back the way it came: there the farthest point is the turn, wherever the top
             if (!backTheSameWay(pts, cumDist)) return cumDist[top]
         }
