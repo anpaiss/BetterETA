@@ -8,9 +8,9 @@ import kotlin.math.sin
 
 /**
  * Road condition set by the rider in the app ("condizione", not "fondo"). Wet or muddy costs [factor] more battery:
- * x1.10 from Andrea's report of 7/12/2026 (1.05-1.15, one comparison only); no data for mud, the same for now.
+ * x1.10 from Andrea's report of 7/12/2026 (1.05-1.15, one comparison only); mud x1.15, no data yet (Gemini 17.J.3).
  */
-enum class Condition(val factor: Double) { DRY(1.0), WET(1.10), MUD(1.10) }
+enum class Condition(val factor: Double) { DRY(1.0), WET(1.10), MUD(1.15) }
 
 /**
  * A battery percentage entered during the ride, with what the model thought at

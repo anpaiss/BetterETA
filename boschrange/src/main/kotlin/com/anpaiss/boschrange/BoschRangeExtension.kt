@@ -827,7 +827,8 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         // "0.0 km, arrival 100 %" (Palù Redebus, 6/12/2026)
         val pos = if (r != null && total > 0.0 && karooDistToDestM >= 0.0) (total - karooDistToDestM).coerceIn(0.0, total) else 0.0
         val segments = pipeline.remainingSegmentsFrom(pos)
-        val s = r?.sForecast() ?: coldFit.s(plannedTemp())
+        // before the start too, today's ground (Gemini 17.J.1)
+        val s = r?.sForecast() ?: (coldFit.s(plannedTemp()) * prefs.conditionToday.factor)
         val capacity = r?.capacityWh ?: prefs.plannedCapacityWh
         val nowPct = r?.estimatedPct() ?: planningPct.toDouble()
         forecast = RangeForecast.forecast(segments, energy, nowPct, capacity, s, prefs.alertThresholdPct,

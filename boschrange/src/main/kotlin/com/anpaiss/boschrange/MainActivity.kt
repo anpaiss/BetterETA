@@ -80,7 +80,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
         root.addView(today)
-        root.addView(label("Ground today (kept for the next rides until changed here): wet or mud counts 10 % more battery"))
+        root.addView(label("Ground today (kept for the next rides until changed here): wet counts 10 % more battery, mud 15 %"))
         root.addView(RadioGroup(this).apply {
             orientation = LinearLayout.HORIZONTAL
             for (c in Condition.entries) addView(RadioButton(context).apply {
