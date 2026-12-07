@@ -48,7 +48,8 @@ object ColdModel {
 
     fun fit(rides: List<RideRecord>, mounted: TyrePair?, settingsS: Double): Fit {
         val usable = rides.filter { it.validForRegression && it.whMech > MIN_WH_MECH && temp(it) != null && it.whReal != null }
-        fun norm(r: RideRecord) = r.whReal!! / r.whMech / factor(temp(r))
+        // a wet ride brought to a dry one too, or it would raise the dry days' s
+        fun norm(r: RideRecord) = r.whReal!! / r.whMech / factor(temp(r)) / (r.condition?.factor ?: 1.0)
         val others = if (mounted == null) usable else usable.filter { it.tyres?.id != mounted.id }
         val base = if (others.size >= MIN_RIDES) others else usable
         val s15 = if (usable.size >= MIN_RIDES) base.map(::norm).average() else settingsS / factor(SETTINGS_TEMP_C)

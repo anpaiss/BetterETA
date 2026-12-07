@@ -393,6 +393,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             RideRecord(now, prefs.plannedCapacityWh, prefs.sCoefficient).also {
                 ride = it; rideTempEma = null
                 it.sCold = coldFit.s(plannedTemp())
+                it.condition = prefs.conditionToday
             }   // PowerMore as at the last ride until the popup says otherwise
         }
         if (simGuard.newRide(simState.active())) onSimRide()
@@ -637,6 +638,15 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         prefs.powerMoreLast = on
         logger.log("RIDE ", "PowerMore ${if (on) "montato" else "non montato"}: capacità ${Prefs.capacityWh(on).toInt()} Wh")
         sampleLog.note(System.currentTimeMillis(), "powermore=${if (on) "on" else "off"} capacity=${Prefs.capacityWh(on)}")
+        saveCurrent()
+        scope.launch { updateForecast(); resetStartPrediction(); publishDebug() }
+    }
+
+    fun setCondition(c: Condition) {
+        synchronized(lock) { ride?.condition = c }
+        prefs.conditionToday = c
+        logger.log("RIDE ", "Condizione: $c (x${c.factor})")
+        sampleLog.note(System.currentTimeMillis(), "condition=$c")
         saveCurrent()
         scope.launch { updateForecast(); resetStartPrediction(); publishDebug() }
     }

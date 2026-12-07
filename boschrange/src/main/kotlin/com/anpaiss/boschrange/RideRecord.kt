@@ -6,8 +6,11 @@ import org.json.JSONObject
 import kotlin.math.atan
 import kotlin.math.sin
 
-/** Road condition entered by the rider. Recorded only, never an input of the model ("condizione", not "fondo"). */
-enum class Condition { DRY, WET, MUD }
+/**
+ * Road condition set by the rider in the app ("condizione", not "fondo"). Wet or muddy costs [factor] more battery:
+ * x1.10 from Andrea's report of 7/12/2026 (1.05-1.15, one comparison only); no data for mud, the same for now.
+ */
+enum class Condition(val factor: Double) { DRY(1.0), WET(1.10), MUD(1.10) }
 
 /**
  * A battery percentage entered during the ride, with what the model thought at
@@ -112,7 +115,7 @@ class RideRecord(
     val temperatureRideC: Double? get() = if (temperatureRideW > 0) temperatureRideSum / temperatureRideW else null
     /** The prior for the cold of the day ([ColdModel]): the planned temperature, then the one measured riding. Null = [sUsed]. */
     var sCold: Double? = null
-    fun sPrior(): Double = sCold ?: sUsed
+    fun sPrior(): Double = (sCold ?: sUsed) * (condition?.factor ?: 1.0)
     val whEstimated: Double get() = whMech * sForecast()
     /** Battery actually spent, only when both ends were entered by the rider. */
     val whReal: Double? get() = if (startAssumed) null else arrivalPct?.let { (startPct - it) / 100.0 * capacityWh }

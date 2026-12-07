@@ -14,6 +14,8 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -78,6 +80,17 @@ class MainActivity : AppCompatActivity() {
             }
         })
         root.addView(today)
+        root.addView(label("Ground today (kept for the next rides until changed here): wet or mud counts 10 % more battery"))
+        root.addView(RadioGroup(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            for (c in Condition.entries) addView(RadioButton(context).apply {
+                id = View.generateViewId(); text = c.name
+                isChecked = c == prefs.conditionToday
+                setOnCheckedChangeListener { _, on ->
+                    if (on) BoschRangeExtension.instance?.setCondition(c) ?: run { prefs.conditionToday = c }
+                }
+            })
+        })
         root.addView(label("Alert when the arrival estimate drops below:"))
         root.addView(Spinner(this).apply {
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, thresholds.map { "$it %" })
@@ -111,7 +124,7 @@ class MainActivity : AppCompatActivity() {
                     // The tyre row as on the start popup: tyres on and two pairs at least; a tap here only previews
                     val pairs = if (prefs.tyresEnabled) prefs.tyrePairs else emptyList()
                     val labels = TyrePair.labels(pairs)
-                    popup.show(BatteryPopupController.Request("Battery now? (test)", 73, if (prefs.conditionEnabled) Condition.DRY else null, { _, _ -> }, {}, reminder = getString(R.string.reminder_flow_start),
+                    popup.show(BatteryPopupController.Request("Battery now? (test)", 73, null, { _, _ -> }, {}, reminder = getString(R.string.reminder_flow_start),
                         tyres = if (pairs.size < 2) emptyList() else pairs.map { it.id to labels.getValue(it.id) }, tyreId = prefs.mountedPairId,
                         powerMore = if (prefs.powerMoreOwned) false else null))
                 }, 3_000L)
@@ -136,13 +149,7 @@ class MainActivity : AppCompatActivity() {
             text = "ADD TYRE PAIR"
             setOnClickListener { startActivity(Intent(this@MainActivity, TyrePairActivity::class.java)) }
         })
-        tyreBox.addView(CheckBox(this).apply {
-            text = "Dry / wet ON: the start popup asks DRY / WET / MUD, stats per pair split by condition (off = simpler popup)"
-            isChecked = prefs.conditionEnabled
-            setOnCheckedChangeListener { _, on -> prefs.conditionEnabled = on; refresh() }
-        })
-        tyreBox.addView(label("When the battery popup appears at the start (no BoschData) it shows the mounted pair: " +
-            "a tap on it moves to the next one. s = battery Wh / mechanical Wh: gradient, surface and speed are already " +
+        tyreBox.addView(label("s = battery Wh / mechanical Wh: gradient, surface and speed are already " +
             "out of it, what is left is mostly tyres, mode, cold and wet. A few rides are not enough to compare two pairs."))
         root.addView(tyreBox)
 
@@ -207,8 +214,7 @@ class MainActivity : AppCompatActivity() {
                     else -> "${st.rides} rides, ${Units.km1(st.km * 1000.0)} · s ${"%.2f".format(st.s)}" +
                         (st.sSpread?.let { " ± ${"%.2f".format(it)}" } ?: "") +
                         (st.pctPer1000m?.let { " · ${"%.1f".format(if (Units.imperialElevation) it * 0.3048 else it)} % per 1000 ${Units.elevationUnit()}" } ?: "") +
-                        (if (!prefs.conditionEnabled) "" else
-                            (st.sDry?.let { " · dry ${"%.2f".format(it)}" } ?: "") + (st.sWet?.let { " · wet ${"%.2f".format(it)}" } ?: ""))
+                        (st.sDry?.let { " · dry ${"%.2f".format(it)}" } ?: "") + (st.sWet?.let { " · wet ${"%.2f".format(it)}" } ?: "")
                 })
             }
             tyreList.addView(label(line))

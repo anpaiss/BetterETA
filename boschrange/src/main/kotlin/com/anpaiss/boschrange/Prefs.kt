@@ -53,10 +53,10 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean(KEY_TYRES, false)
         set(v) = sp.edit().putBoolean(KEY_TYRES, v).apply()
 
-    /** Dry / wet switch (with the tyres on): off = no DRY / WET / MUD row in the start popup, no dry / wet split in the stats. */
-    var conditionEnabled: Boolean
-        get() = sp.getBoolean(KEY_CONDITION, false)
-        set(v) = sp.edit().putBoolean(KEY_CONDITION, v).apply()
+    /** The ground of today's ride, set in the app (no more start popup, 7/12/2026): kept for the next rides until changed. */
+    var conditionToday: Condition
+        get() = runCatching { Condition.valueOf(sp.getString(KEY_CONDITION_TODAY, null)!!) }.getOrDefault(Condition.DRY)
+        set(v) = sp.edit().putString(KEY_CONDITION_TODAY, v.name).apply()
 
     /** The tyre pairs the rider saved. */
     var tyrePairs: List<TyrePair>
@@ -73,7 +73,7 @@ class Prefs(ctx: Context) {
     companion object {
         private const val NAME = "bosch_range_prefs"
         private const val KEY_TYRES      = "tyres_enabled"
-        private const val KEY_CONDITION  = "condition_enabled"
+        private const val KEY_CONDITION_TODAY = "condition_today"
         private const val KEY_TYRE_PAIRS = "tyre_pairs"
         private const val KEY_MOUNTED    = "tyre_mounted_pair"
         private const val KEY_ENABLED    = "enabled"

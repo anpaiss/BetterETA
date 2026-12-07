@@ -45,6 +45,16 @@ class ColdModelTest {
         assertTrue("s at 3 °C ${f.s(3.0)}", f.s(3.0) in 1.44..1.48)
     }
 
+    @Test fun `a wet ride costs 10 percent more and does not raise the dry days' s`() {
+        val dry = listOf(ride(1.24, 12.4), ride(1.31, 9.3), ride(1.28, 8.2))
+        val wet = ride(1.28 * 1.10, 8.2).apply { condition = Condition.WET }
+        assertEquals(ColdModel.fit(dry + ride(1.28, 8.2), null, 1.25).s15, ColdModel.fit(dry + wet, null, 1.25).s15, 2e-3)
+        val r = RideRecord(1L, 750.0, 1.25).apply { sCold = 1.30 }
+        assertEquals(1.30, r.sPrior(), 1e-9)
+        r.condition = Condition.WET
+        assertEquals(1.43, r.sPrior(), 1e-9)
+    }
+
     @Test fun `the garage's first minutes are left out of a ride's temperature`() {
         val r = RideRecord(1L, 750.0, 1.25).apply {
             setStart(100, assumed = false)
