@@ -13,7 +13,7 @@
     <string name="eta_remaining_desc">Estimated time to go, with the uncertainty of the estimate in the label</string>
 
     <string name="eta_farthest_name">Distance to Farthest Point</string>
-    <string name="eta_farthest_desc">Remaining distance to the point farthest from the start (e.g. the turnaround on an out-and-back)</string>
+    <string name="eta_farthest_desc">Remaining distance to where you turn for home: the farthest point of an out-and-back, the top of a loop up a hill</string>
 
     <string name="eta_next_poi_name">ETA at Next Point</string>
     <string name="eta_next_poi_desc">Arrival time at the next POI placed on the route (a meeting point, a hut), with the same model as the finish; moves on to the following POI once passed</string>

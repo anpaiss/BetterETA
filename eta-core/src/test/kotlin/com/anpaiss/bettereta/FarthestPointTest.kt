@@ -57,4 +57,28 @@ class FarthestPointTest {
         val p = SegmentPipeline()
         assertEquals(-1.0, p.distanceToFarthestPointM(), 0.001)
     }
+
+    @Test
+    fun `a loop up a hill turns at the top, not at the point farthest from home`() = runBlocking {
+        // Up north 2.2 km to a top 600 m higher, on east and down 4 km (the farthest point), back west home
+        val wps = listOf(
+            RouteWaypoint(45.000, 9.000, 500.0),
+            RouteWaypoint(45.020, 9.000, 1100.0),   // the top, ~2.2 km along
+            RouteWaypoint(45.020, 9.050, 600.0),    // farthest from home
+            RouteWaypoint(45.000, 9.050, 500.0),
+            RouteWaypoint(45.000, 9.001, 500.0),    // home, 80 m from the start
+        )
+        val p = SegmentPipeline()
+        p.setRoute(wps)
+        assertApprox(2224.0, p.distanceToFarthestPointM(), 20.0)
+    }
+
+    @Test
+    fun `an out-and-back to a hill still turns at the farthest point`() = runBlocking {
+        // Up to a top half way, on to the farthest point lower down, back the same way
+        val out = listOf(RouteWaypoint(45.000, 9.0, 500.0), RouteWaypoint(45.010, 9.0, 900.0), RouteWaypoint(45.020, 9.0, 700.0))
+        val p = SegmentPipeline()
+        p.setRoute(out + out.reversed().drop(1))
+        assertApprox(2224.0, p.distanceToFarthestPointM(), 20.0)
+    }
 }

@@ -496,6 +496,15 @@ class SegmentPipeline(
     private fun findFarthestPointCumDist(pts: List<RouteWaypoint>, cumDist: DoubleArray): Double {
         if (pts.size < 2) return -1.0
         val start = pts[0]
+        // A loop up a hill (back within LOOP_END_M of the start, the top LOOP_CLIMB_M above it): where the rider turns
+        // for home is the top, not the point farthest from home (Pergine-Panarotta-Levico, 7/12/2026: it counted
+        // to Levico, 13 km past the top)
+        val end = pts.last()
+        val top = pts.indices.maxBy { pts[it].elevationM }
+        if (haversineM(start.lat, start.lon, end.lat, end.lon) <= LOOP_END_M && pts[top].elevationM - start.elevationM >= LOOP_CLIMB_M) {
+            // an out-and-back goes back the way it came: there the farthest point is the turn, wherever the top
+            if (!backTheSameWay(pts, cumDist)) return cumDist[top]
+        }
         var bestIdx = 0
         var bestDist = 0.0
         for (i in pts.indices) {
@@ -503,6 +512,18 @@ class SegmentPipeline(
             if (d > bestDist) { bestDist = d; bestIdx = i }
         }
         return cumDist[bestIdx]
+    }
+
+    /** More than half of the way back runs within 100 m of the way out: an out-and-back, not a loop. */
+    private fun backTheSameWay(pts: List<RouteWaypoint>, cumDist: DoubleArray): Boolean {
+        val half = cumDist.last() / 2
+        val out = pts.indices.filter { cumDist[it] <= half }
+        val back = pts.indices.filter { cumDist[it] > half }
+        if (out.isEmpty() || back.isEmpty()) return false
+        val step = maxOf(1, back.size / 200)
+        val sample = back.indices.step(step).map { back[it] }
+        val near = sample.count { i -> out.any { j -> haversineM(pts[i].lat, pts[i].lon, pts[j].lat, pts[j].lon) < 100.0 } }
+        return near * 2 > sample.size
     }
 
     private fun buildCumDist(pts: List<RouteWaypoint>): DoubleArray {
@@ -516,6 +537,10 @@ class SegmentPipeline(
     // ── costruzione segmenti ─────────────────────────────────────────────
 
     companion object {
+        /** A route ending this near its start is a loop or an out-and-back (Distance to Farthest Point). */
+        private const val LOOP_END_M = 1_000.0
+        /** A loop whose top is this much above the start: the top is where the rider turns for home. */
+        private const val LOOP_CLIMB_M = 100.0
         // Finestra di smoothing per le quote: il rumore tipico del polyline
         // (~1-2 m per waypoint) genera pendenze finte ±5-10% che vengono sommate
         // nel dislivello rimanente. Una media mobile su ~50 m abbatte il rumore

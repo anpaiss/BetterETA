@@ -82,7 +82,7 @@ Twelve fields can be added to any ride page from the Karoo profile editor:
 | **Time Remaining (Better)** | The time to go only, with the uncertainty in the label |
 | **Pace vs Plan** | Riding time against the first estimate of the ride: `+4m` in red means you are arriving four minutes later than planned, `-4m` in green four minutes earlier |
 | **Arrival Margin (MTA)** | The mandatory arrival time and the minutes of slack against it: `+12m` AHEAD in green, `-5m` LATE in red |
-| **Distance to Farthest Point** | Distance left to the point of the route farthest from the start, the turnaround of an out-and-back |
+| **Distance to Farthest Point** | Distance left to where you turn for home: the point farthest from the start on an out-and-back, the top on a loop up a hill |
 | **ETA at Next Point** | The arrival time at the next POI you placed on the route when planning it (a meeting point, a hut, a fountain), predicted with the same model as the finish. Once you pass it, the field moves on to the following POI; `no POI` if the route has none ahead |
 | **ETA at the Top** | The time of day you will be at the top of the climb you are on, or of the next one, with the same model as the finish; `no climb` when no top is left ahead |
 | **Time to Top** | How long it takes to get to that top |
