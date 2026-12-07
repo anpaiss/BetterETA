@@ -627,14 +627,17 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
                 prefs.mountedPairId = id
                 synchronized(lock) { ride?.tyres = prefs.mountedPair }
                 saveCurrent()
-            }, powerMore, { on ->
-            synchronized(lock) { ride?.capacityWh = Prefs.capacityWh(on) }
-            prefs.powerMoreLast = on
-            logger.log("RIDE ", "PowerMore ${if (on) "montato" else "non montato"}: capacità ${Prefs.capacityWh(on).toInt()} Wh")
-            sampleLog.note(System.currentTimeMillis(), "powermore=${if (on) "on" else "off"} capacity=${Prefs.capacityWh(on)}")
-            saveCurrent()
-            scope.launch { updateForecast(); resetStartPrediction(); publishDebug() }
-        }, mustTouch, showMs))
+            }, powerMore, ::setPowerMore, mustTouch, showMs))
+    }
+
+    /** PowerMore on the bike today or not, from a popup or the app's settings: the open ride and the next ones. */
+    fun setPowerMore(on: Boolean) {
+        synchronized(lock) { ride?.capacityWh = Prefs.capacityWh(on) }
+        prefs.powerMoreLast = on
+        logger.log("RIDE ", "PowerMore ${if (on) "montato" else "non montato"}: capacità ${Prefs.capacityWh(on).toInt()} Wh")
+        sampleLog.note(System.currentTimeMillis(), "powermore=${if (on) "on" else "off"} capacity=${Prefs.capacityWh(on)}")
+        saveCurrent()
+        scope.launch { updateForecast(); resetStartPrediction(); publishDebug() }
     }
 
     /** Our forecast at the start follows what changed it while still there: surfaces, PowerMore, tyres (Gemini). */

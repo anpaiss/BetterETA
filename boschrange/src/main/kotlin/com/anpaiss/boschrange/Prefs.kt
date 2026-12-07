@@ -13,13 +13,13 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean(KEY_ENABLED, true)
         set(v) = sp.edit().putBoolean(KEY_ENABLED, v).apply()
 
-    /** The rider owns a PowerMore 250 Wh range extender: the start popup asks whether it is on the bike today (off by default). */
+    /** The rider owns a PowerMore 250 Wh range extender: whether it is on the bike today is set in the app (off by default). */
     var powerMoreOwned: Boolean
         get() = sp.getBoolean(KEY_POWER_MORE, false)
         set(v) = sp.edit().putBoolean(KEY_POWER_MORE, v).apply()
 
     /**
-     * The PowerMore's last answer in the start popup: the plan before the ride and the new ride start from it, so a
+     * PowerMore on the bike, as last set in the app or a popup: the plan before the ride and the new ride start from it, so a
      * rider who rides with it sees the arrival with 1000 Wh, as Bosch Flow (Andrea, 6/12/2026: 5 % against Flow's 32).
      */
     var powerMoreLast: Boolean

@@ -48,7 +48,7 @@ class MainActivity : AppCompatActivity() {
         })
         root.addView(label("Bosch battery at arrival, predicted from the route profile. The battery % comes from the bike " +
             "through the BoschData extension (install it and pair the Karoo once from the Bosch Flow app); " +
-            "without it the popups ask the % at start, after long stops and at arrival. Every ride goes into the history."))
+            "without it the start is taken as 100 % and the popups ask the % after long stops and at arrival. Every ride goes into the history."))
 
         root.addView(CheckBox(this).apply {
             text = "boschRange ON: popups and ride recording (off = nothing happens during the ride)"
@@ -57,12 +57,22 @@ class MainActivity : AppCompatActivity() {
         })
         tvBike = label("")
         root.addView(tvBike)
+        val today = CheckBox(this).apply {
+            text = "PowerMore on the bike today (1000 Wh instead of 750): kept for the next rides until changed here"
+            isChecked = prefs.powerMoreLast
+            isEnabled = prefs.powerMoreOwned
+            setOnCheckedChangeListener { _, on ->
+                // the extension changes the open ride too; not running: the next ride reads it
+                BoschRangeExtension.instance?.setPowerMore(on) ?: run { prefs.powerMoreLast = on }
+                refresh()
+            }
+        }
         root.addView(CheckBox(this).apply {
-            text = "I own a PowerMore 250 Wh: the start popup asks whether it is on the bike today (ON = 1000 Wh instead of 750); " +
-                "the plan before the ride uses the last answer, OFF until the first one"
+            text = "I own a PowerMore 250 Wh"
             isChecked = prefs.powerMoreOwned
-            setOnCheckedChangeListener { _, on -> prefs.powerMoreOwned = on; refresh() }
+            setOnCheckedChangeListener { _, on -> prefs.powerMoreOwned = on; today.isEnabled = on; refresh() }
         })
+        root.addView(today)
         root.addView(label("Alert when the arrival estimate drops below:"))
         root.addView(Spinner(this).apply {
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, thresholds.map { "$it %" })
@@ -151,7 +161,7 @@ class MainActivity : AppCompatActivity() {
         val ext = BoschRangeExtension.instance
         tvRide.text = when {
             ext == null -> "Extension not running"
-            else -> ext.openRideSummary() ?: "No ride open. Capacity ${prefs.plannedCapacityWh.toInt()} Wh (PowerMore as at the last ride, until the start popup), s = ${prefs.sCoefficient}, rider ${prefs.riderKg.toInt()} kg"
+            else -> ext.openRideSummary() ?: "No ride open. Capacity ${prefs.plannedCapacityWh.toInt()} Wh (PowerMore as set above), s = ${prefs.sCoefficient}, rider ${prefs.riderKg.toInt()} kg"
         }
         val history = RideHistory(this)
         val rides = history.load().asReversed()
