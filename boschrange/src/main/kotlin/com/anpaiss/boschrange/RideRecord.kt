@@ -148,6 +148,20 @@ class RideRecord(
         return sPrior() * (1.0 - w) + today * w
     }
 
+    /**
+     * The battery of this ride changed (PowerMore on or off, said once already riding): our forecasts made with the
+     * old one are moved to the new one, the same Wh spent as a share of the new capacity. 7/12/2026: the PowerMore
+     * said at 10:41, five minutes in, left the start forecast at 10 % for 750 Wh against 32 % at the arrival on 1000
+     * (Andrea: "c'era un problema dell'estensione"); on 1000 Wh the same forecast is 33 %.
+     */
+    fun changeCapacity(wh: Double) {
+        if (wh == capacityWh) return
+        fun moved(p: Double) = startPct - (startPct - p) * capacityWh / wh
+        ourPredStartPct = ourPredStartPct?.let(::moved)
+        ourPredMidPct = ourPredMidPct?.let(::moved)
+        capacityWh = wh
+    }
+
     /** The % read at the start: the anchor goes back to km 0 even when SET comes minutes later. */
     fun setStart(pct: Int, assumed: Boolean) {
         // Our forecast at the start was made from the start assumed: moved to the real one (25/10: 77 % from 100, start 70)

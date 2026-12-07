@@ -55,6 +55,15 @@ class ColdModelTest {
         assertEquals(1.43, r.sPrior(), 1e-9)
     }
 
+    @Test fun `the PowerMore said once riding moves the start forecast to the new capacity`() {
+        val r = RideRecord(1L, 750.0, 1.25).apply { setStart(100, assumed = false); ourPredStartPct = 10.3732646049028 }
+        r.changeCapacity(1000.0)
+        assertEquals(32.78, r.ourPredStartPct!!, 0.01)   // 7/12/2026: arrival 32 %
+        assertEquals(1000.0, r.capacityWh, 1e-9)
+        r.changeCapacity(1000.0)
+        assertEquals(32.78, r.ourPredStartPct!!, 0.01)
+    }
+
     @Test fun `the garage's first minutes are left out of a ride's temperature`() {
         val r = RideRecord(1L, 750.0, 1.25).apply {
             setStart(100, assumed = false)

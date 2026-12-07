@@ -634,7 +634,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
 
     /** PowerMore on the bike today or not, from a popup or the app's settings: the open ride and the next ones. */
     fun setPowerMore(on: Boolean) {
-        synchronized(lock) { ride?.capacityWh = Prefs.capacityWh(on) }
+        synchronized(lock) { ride?.changeCapacity(Prefs.capacityWh(on)) }
         prefs.powerMoreLast = on
         logger.log("RIDE ", "PowerMore ${if (on) "montato" else "non montato"}: capacità ${Prefs.capacityWh(on).toInt()} Wh")
         sampleLog.note(System.currentTimeMillis(), "powermore=${if (on) "on" else "off"} capacity=${Prefs.capacityWh(on)}")
