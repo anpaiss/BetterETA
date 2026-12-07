@@ -69,9 +69,13 @@ class RideRecord(
     var descentM: Double = -1.0
     var temperatureSum: Double = 0.0
     var temperatureN: Int = 0
-    /** Only after [COLD_AFTER_S] of riding: the first minutes read the garage (Gemini 3.9.B.1, 6/12/2026). */
+    /**
+     * Only after [COLD_AFTER_S] of riding: the first minutes read the garage (Gemini 3.9.B.1, 6/12/2026). Weighted on
+     * the mechanical energy of each tick: the cold counts where the battery works, on the climb, not on the descent
+     * at 30 km/h nor at a stop (7/12/2026: 3.5 °C by ticks, 2.6 °C by energy, Andrea felt 0-2 °C on the climb).
+     */
     var temperatureRideSum: Double = 0.0
-    var temperatureRideN: Int = 0
+    var temperatureRideW: Double = 0.0
     /** The rider's own energy (BoschData), Wh; null without it. Recorded only, to tell the assist from the cold later. */
     var riderWh: Double? = null
 
@@ -105,7 +109,7 @@ class RideRecord(
     var notes: String = ""
 
     val temperatureC: Double? get() = if (temperatureN > 0) temperatureSum / temperatureN else null
-    val temperatureRideC: Double? get() = if (temperatureRideN > 0) temperatureRideSum / temperatureRideN else null
+    val temperatureRideC: Double? get() = if (temperatureRideW > 0) temperatureRideSum / temperatureRideW else null
     /** The prior for the cold of the day ([ColdModel]): the planned temperature, then the one measured riding. Null = [sUsed]. */
     var sCold: Double? = null
     fun sPrior(): Double = sCold ?: sUsed
@@ -157,7 +161,6 @@ class RideRecord(
     /** One tick of the ride while recording. [dtSec] real elapsed time since the previous tick. */
     fun tick(speedMs: Double, gradePct: Double, surface: Surface, dtSec: Double, model: EnergyModel, temperatureC: Double?) {
         if (temperatureC != null) { temperatureSum += temperatureC; temperatureN++ }
-        if (temperatureC != null && movingS >= COLD_AFTER_S) { temperatureRideSum += temperatureC; temperatureRideN++ }
         if (speedMs < MOVING_MS) return
         movingS += dtSec
         val d = speedMs * dtSec
@@ -165,7 +168,9 @@ class RideRecord(
         kmBySurface[surface.ordinal] += d / 1000.0
         val dh = d * sin(atan(gradePct / 100.0))
         if (dh > 0.0) { ascentIntegratedM += dh; ascentBySurface[surface.ordinal] += dh }
-        whMech += model.tickWh(speedMs, gradePct, surface, dtSec)
+        val wh = model.tickWh(speedMs, gradePct, surface, dtSec)
+        whMech += wh
+        if (temperatureC != null && movingS >= COLD_AFTER_S && wh > 0) { temperatureRideSum += temperatureC * wh; temperatureRideW += wh }
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -197,7 +202,7 @@ class RideRecord(
         put("temperature_c", temperatureC?.let { r1(it) } ?: JSONObject.NULL)
         put("temperature_n", temperatureN)
         put("temperature_ride_c", temperatureRideC?.let { r1(it) } ?: JSONObject.NULL)
-        put("temperature_ride_n", temperatureRideN)
+        put("temperature_ride_w", r1(temperatureRideW))
         put("rider_wh", riderWh?.let { r1(it) } ?: JSONObject.NULL)
         put("seconds_by_grade", JSONObject().apply { GRADE_BANDS.forEachIndexed { i, b -> put(b, r0(secondsByGrade[i])) } })
         put("km_by_surface", JSONObject().apply { Surface.entries.forEach { put(it.name, r1(kmBySurface[it.ordinal])) } })
@@ -227,7 +232,8 @@ class RideRecord(
         const val MODEL_VERSION = "2026-10-13 physics-s"
         const val MOVING_MS = 0.5
         /** Seconds of riding before the Karoo's sensor reads the air rather than the garage. */
-        const val COLD_AFTER_S = 600.0
+        /** The Karoo's sensor takes half an hour to leave a 22 °C garage: 15 °C still at 10 min (7/12/2026). */
+        const val COLD_AFTER_S = 1800.0
         /** Points of battery consumed at the entry that give [sToday] full weight: 20 points of 750 Wh, the display's ±0.5 is then 2.5 %. */
         const val S_TODAY_FULL_PCT = 20.0
         /** Bounds of [sToday], against a typo on the wheel. */
@@ -266,7 +272,9 @@ class RideRecord(
             // The weight of the mean too: after a restart mid-ride one sample must not count as the hours before (Gemini)
             if (!o.isNull("temperature_c")) { r.temperatureN = o.optInt("temperature_n", 1).coerceAtLeast(1); r.temperatureSum = o.getDouble("temperature_c") * r.temperatureN }
             if (o.has("temperature_ride_c") && !o.isNull("temperature_ride_c")) {
-                r.temperatureRideN = o.optInt("temperature_ride_n", 1).coerceAtLeast(1); r.temperatureRideSum = o.getDouble("temperature_ride_c") * r.temperatureRideN
+                // the weight in Wh since 7/12/2026, before it a count of ticks: either keeps the mean on a restart
+                r.temperatureRideW = o.optDouble("temperature_ride_w", o.optInt("temperature_ride_n", 1).toDouble()).coerceAtLeast(1e-6)
+                r.temperatureRideSum = o.getDouble("temperature_ride_c") * r.temperatureRideW
             }
             if (o.has("rider_wh") && !o.isNull("rider_wh")) r.riderWh = o.getDouble("rider_wh")
             o.optJSONObject("seconds_by_grade")?.let { g -> GRADE_BANDS.forEachIndexed { i, b -> r.secondsByGrade[i] = g.optDouble(b, 0.0) } }

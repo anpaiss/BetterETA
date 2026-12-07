@@ -48,12 +48,20 @@ class ColdModelTest {
     @Test fun `the garage's first minutes are left out of a ride's temperature`() {
         val r = RideRecord(1L, 750.0, 1.25).apply {
             setStart(100, assumed = false)
-            repeat(120) { tick(2.78, 0.0, Surface.PAVED, 5.0, model, 20.0) }   // 600 s still warm
-            repeat(120) { tick(2.78, 0.0, Surface.PAVED, 5.0, model, 4.0) }
+            repeat(360) { tick(2.78, 0.0, Surface.PAVED, 5.0, model, 20.0) }   // 1800 s still warm
+            repeat(360) { tick(2.78, 0.0, Surface.PAVED, 5.0, model, 4.0) }
             riderWh = 123.4
         }
         assertEquals(12.0, r.temperatureC!!, 0.1)
         assertEquals(4.0, r.temperatureRideC!!, 0.2)
+        // the cold where the battery works: a warmer descent with no work does not count
+        val climb = RideRecord(1L, 750.0, 1.25).apply {
+            setStart(100, assumed = false)
+            repeat(360) { tick(2.78, 0.0, Surface.PAVED, 5.0, model, 20.0) }
+            repeat(200) { tick(2.5, 8.0, Surface.PAVED, 5.0, model, 1.0) }
+            repeat(200) { tick(9.0, -8.0, Surface.PAVED, 5.0, model, 6.0) }
+        }
+        assertTrue("ride temperature ${climb.temperatureRideC}", climb.temperatureRideC!! < 2.0)
         val back = RideRecord.fromJson(r.toJson())
         assertEquals(r.temperatureRideC!!, back.temperatureRideC!!, 0.05)
         assertEquals(123.4, back.riderWh!!, 0.05)
