@@ -419,6 +419,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         if (!flowStudyOpen()) return
         startPopupJob = scope.launch {
             delay(START_REMINDER_DELAY_MS)
+            if (synchronized(lock) { ride } !== r) return@launch   // the ride ended in the meantime (Gemini 17.H.2)
             askBattery(getString(R.string.popup_title_flow), null, withCondition = false,
                 reminder = getString(R.string.reminder_flow_start),
                 onReminderDone = { flowShot(r) { it.flowShotStartMs = System.currentTimeMillis(); it.flowShotStartKm = it.distanceKm } },

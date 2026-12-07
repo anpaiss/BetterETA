@@ -70,7 +70,12 @@ class MainActivity : AppCompatActivity() {
         root.addView(CheckBox(this).apply {
             text = "I own a PowerMore 250 Wh"
             isChecked = prefs.powerMoreOwned
-            setOnCheckedChangeListener { _, on -> prefs.powerMoreOwned = on; today.isEnabled = on; refresh() }
+            setOnCheckedChangeListener { _, on ->
+                prefs.powerMoreOwned = on; today.isEnabled = on
+                // no PowerMore owned: none on the bike either, the open ride back to 750 Wh (Gemini 17.H.2a)
+                if (!on && today.isChecked) today.isChecked = false
+                refresh()
+            }
         })
         root.addView(today)
         root.addView(label("Alert when the arrival estimate drops below:"))
