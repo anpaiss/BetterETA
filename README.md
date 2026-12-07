@@ -5,14 +5,15 @@
 
 # BetterETA
 
-> **Version 1.1** — install the APK from the [latest release](../../releases/latest/download/BetterETA.apk). Built and ridden by one rider on one Karoo 3 for three months; read [What to expect on a fresh install](#what-to-expect-on-a-fresh-install) and [What has been tested](#what-has-been-tested) before trusting it on a ride that matters.
+> **Version 1.2** — install the APK from the [latest release](../../releases/latest/download/BetterETA.apk). Built and ridden by one rider on one Karoo 3 for three months; read [What to expect on a fresh install](#what-to-expect-on-a-fresh-install) and [What has been tested](#what-has-been-tested) before trusting it on a ride that matters.
 
 ![BetterETA: an arrival time that learns how you ride, gradient by gradient](docs/banner.png)
 
 An arrival time for the Hammerhead Karoo that learns how **you** ride. Instead of dividing the distance left by an average speed, BetterETA looks at every stretch of the route still ahead, asks "how fast do I usually ride a climb like this, on a surface like this?" and adds up the answers. It learns from the rides already stored on your Karoo, keeps learning on every ride, and adapts to the shape you are in today.
 
-## What's new in the next version (not released yet)
+## What's new in 1.2
 
+- **Distance to Farthest Point on a loop up a hill**: on a loop that comes back to the start and climbs 100 m or more above it, the field counts down to the top, where you actually turn for home, instead of to the point farthest from the start. Out-and-backs keep the turnaround. Tried on a real ride on 7/12/2026.
 - **Miles, feet and mph** when the Karoo's profile is set to imperial: the plan popup, Way Home, To Far Point and the app. A change in the profile shows at once.
 - **12-hour clock**: in the Karoo style AM/PM is drawn small next to the time, so the digits keep the size of the other fields ([issue #2](../../issues/2)).
 - **Fixes**
@@ -23,6 +24,8 @@ An arrival time for the Hammerhead Karoo that learns how **you** ride. Instead o
   - A GPS jump (a tunnel, tree cover) can no longer stop the way back from being computed.
   - Stretches outside your offline maps get their surface from OpenStreetMap instead of staying unknown.
   - The learned speeds and the surface cache survive a Karoo switched off while saving.
+
+Updating from 1.1 keeps the learned table, the memory of places and the settings.
 
 ## What's new in 1.1
 
