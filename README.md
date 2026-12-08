@@ -232,7 +232,7 @@ The repository holds two modules: `app`, the BetterETA extension, and `eta-core`
 ## Is it safe?
 
 - The code is all here, open source.
-- `BetterETA.apk` 1.1 on [VirusTotal](https://www.virustotal.com/gui/file/287c129a4890b23dc9392c952ca409e00cc27db1d1781d4789bcda263dc6b615): none of the 64 antivirus engines flag it.
+- `BetterETA.apk` 1.2 on [VirusTotal](https://www.virustotal.com/gui/file/0927ddea20e229e99e20c642036493b39bfc55a07ef207e0326523bbdeb8cb3b): none of the 66 antivirus engines flag it.
 - Its SHA-256 is `287c129a4890b23dc9392c952ca409e00cc27db1d1781d4789bcda263dc6b615`; compare it with the file you downloaded (`certutil -hashfile BetterETA.apk SHA256` on Windows, `sha256sum BetterETA.apk` elsewhere).
 - The APK is built by GitHub Actions from the tagged source, with a signed provenance, and the release notes link its VirusTotal report. Check the provenance with `gh attestation verify BetterETA.apk -R anpaiss/BetterETA`.
 
