@@ -63,7 +63,7 @@ kotlin {
 dependencies {
     implementation(project(":eta-core"))
     implementation(libs.hammerhead.karoo.ext)
-    implementation("com.github.anpaiss:karooswitches:0.5.0")   // PopupTurn: one popup at a time with the other extensions
+    implementation("com.github.anpaiss:karooswitches:0.5.1")   // PopupTurn: one popup at a time with the other extensions
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.kotlinx.coroutines.android)
