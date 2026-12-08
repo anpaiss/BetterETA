@@ -5,7 +5,8 @@ package com.anpaiss.bettereta
  *
  * @param returnSec       moving time to retrace the track to the start; -1 until a track exists
  * @param returnDistM     length of the way back along the track
- * @param following       true while the rider is already on the way back (on ground already ridden)
+ * @param following       true while the rider is already on the way back (on ground already ridden, or on the
+ *                        second half of a route that ends at home)
  * @param arrivalEpochMs  now + returnSec; 0 without an estimate
  * @param limitEpochMs    the daylight limit (dusk or sunset, minus the margin); 0 when the Karoo
  *                        has not published the sun times yet
@@ -61,7 +62,17 @@ class WayHome(
         private const val GROWTH_MIN_SPAN_SEC = 120.0
         private const val GROWTH_MIN = 0.2
         private const val GROWTH_MAX = 3.0
+        /** A route ending this near the start of the ride ends at home: a loop, ridden from home. */
+        const val ROUTE_HOME_START_M = 1_000.0
     }
+
+    /**
+     * The rest of the route being navigated: its time and length to the end, and where it ends. When it ends back at
+     * the start of the ride and is quicker than retracing the track, it is the way home, and the rider is on it: the
+     * second half of a loop does not run along the way out, and retracing all of it made the way back grow to the end
+     * ("Turn back soon" 1 km from home, way back 148 min, Andrea's ride of 8/12/2026).
+     */
+    class RouteHome(val sec: Long, val distM: Double, val endLat: Double, val endLon: Double)
 
     private class Mark(val movingSec: Double, val returnSec: Long)
 
@@ -104,9 +115,9 @@ class WayHome(
 
     /**
      * Rebuild the estimate. [limitEpochMs] is the daylight limit already
-     * reduced by the margin, 0 when unknown.
+     * reduced by the margin, 0 when unknown. [routeHome]: the route being navigated, null without one.
      */
-    suspend fun recompute(engine: EtaEngine, limitEpochMs: Long): WayHomeState {
+    suspend fun recompute(engine: EtaEngine, limitEpochMs: Long, routeHome: RouteHome? = null): WayHomeState {
         val now = nowMs()
         lastRecomputeMs = now
         val segs = track.returnSegments()
@@ -114,8 +125,12 @@ class WayHome(
             state = WayHomeState(limitEpochMs = limitEpochMs)
             return state
         }
-        val returnSec = engine.computeBreakdown(segs).seconds
-        val following = track.isFollowing
+        val retraceSec = engine.computeBreakdown(segs).seconds
+        val viaRoute = routeHome?.takeIf { r ->
+            r.sec in 0 until retraceSec && (track.startDistanceM(r.endLat, r.endLon) ?: Double.MAX_VALUE) <= ROUTE_HOME_START_M
+        }
+        val returnSec = viaRoute?.sec ?: retraceSec
+        val following = viaRoute != null || track.isFollowing
         if (track.rejoins != rejoinsSeen) {
             // A loop just closed: the way back shrank by the loop, which says
             // nothing about how fast it grows while exploring
@@ -138,7 +153,7 @@ class WayHome(
             else null
         state = WayHomeState(
             returnSec = returnSec,
-            returnDistM = segs.sumOf { it.distanceM },
+            returnDistM = viaRoute?.distM ?: segs.sumOf { it.distanceM },
             following = following,
             arrivalEpochMs = now + returnSec * 1000L,
             limitEpochMs = limitEpochMs,

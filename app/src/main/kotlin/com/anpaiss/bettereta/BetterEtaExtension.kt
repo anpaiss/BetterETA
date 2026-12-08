@@ -2302,14 +2302,18 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
 
         val dusk = if (prefs.wayHomeLimitSunset) sunsetAtMs else civilDuskAtMs
         val limit = if (dusk > 0L) dusk - prefs.wayHomeMarginMin * 60_000L else 0L
-        val s = wayHome.recompute(etaEngine, limit)
+        val eta = etaState.value
+        val end = lastRouteEnd
+        val routeHome = if (onRoute && end != null && eta.remainingSeconds >= 0 && eta.remainingDistanceM >= 0)
+            WayHome.RouteHome(eta.remainingSeconds, eta.remainingDistanceM, end.first, end.second) else null
+        val s = wayHome.recompute(etaEngine, limit, routeHome)
         wayHomeState.value = s
         for (a in wayHomeAlerts.onState(s, dusk)) fireWayHomeAlert(a, s, dusk)
         wayHomeRecomputes++
         if (wayHomeRecomputes % 2 == 0 && s.returnSec >= 0) {
             val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
             logger.log("HOME ", "Ritorno %.1f km in %d min (%s), a casa %s; limite %s, margine %d min; ancora %s; crescita %.2f".format(
-                s.returnDistM / 1000.0, s.returnSec / 60, if (s.following) "sulla traccia" else "andata",
+                s.returnDistM / 1000.0, s.returnSec / 60, if (s.following) (if (routeHome != null && s.returnSec == routeHome.sec) "sulla route" else "sulla traccia") else "andata",
                 fmt.format(Date(s.arrivalEpochMs)),
                 if (dusk > 0L) fmt.format(Date(dusk)) else "n/d", prefs.wayHomeMarginMin,
                 s.allowanceSec?.let { "${it / 60} min" } ?: "-", s.growth))

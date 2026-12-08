@@ -59,6 +59,9 @@ class ReturnTrack(
     /** Points on the spine between the start and the head. */
     val size: Int get() = if (spine.isEmpty()) 0 else headIndex() + 1
 
+    /** Metres from the start of the ride to a point; null before the first fix. */
+    fun startDistanceM(lat: Double, lon: Double): Double? = spine.firstOrNull()?.let { distM(it.lat, it.lon, lat, lon) }
+
     /** Length of the way back along the spine, metres. 0 before the first fix. */
     val returnDistanceM: Double get() = if (spine.isEmpty()) 0.0 else spine[headIndex()].cumM
 

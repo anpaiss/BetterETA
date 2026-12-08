@@ -100,4 +100,57 @@ class WayHomeTest {
         assertNull(last.allowanceSec)
         assertEquals(0L, last.limitEpochMs)
     }
+
+    @Test
+    fun `on a loop ending at home, past the half the rest of the route is the way home and no turn-back alert`() = runBlocking {
+        var now = 1_000_000_000_000L
+        val wh = WayHome(nowMs = { now })
+        val engine = EtaEngine(model(), SegmentPipeline())
+        val gate = WayHomeAlertGate(15 * 60L)
+        val dLon = dLat / kotlin.math.cos(Math.toRadians(lat0))
+        val limit = now + 60 * 60_000L
+        // A square loop of 4 x 3 km on the flat at 5 m/s, the route ending at the start: north, east, south, west
+        val legs = listOf(1.0 to 0.0, 0.0 to 1.0, -1.0 to 0.0, 0.0 to -1.0)
+        var lat = lat0; var lon = lon0
+        val loopM = 12_000.0
+        var ridden = 0.0
+        val alerts = ArrayList<WayHomeAlertGate.Alert>()
+        var last = WayHomeState()
+        var lastBeforeHalf = WayHomeState()
+        for ((nLat, nLon) in legs) repeat(600) {
+            now += 1000; ridden += 5.0
+            lat += nLat * 5.0 * dLat; lon += nLon * 5.0 * dLon
+            val leftM = loopM - ridden
+            val route = WayHome.RouteHome((leftM / 5.0).toLong(), leftM, lat0, lon0)
+            if (wh.onTick(lat to lon, 5.0, 0.0, 1.0, true, Surface.UNKNOWN, 0L)) {
+                last = wh.recompute(engine, limit, route)
+                alerts += gate.onState(last, limit)
+                if (ridden < 5_000.0) lastBeforeHalf = last
+            }
+        }
+        // Before the half the way back is the track: an out-and-back is still possible, the allowance counts
+        assertFalse(lastBeforeHalf.following)
+        assertNotNull(lastBeforeHalf.allowanceSec)
+        // At the end the way home is the few metres of route left, not the 12 km of track retraced
+        assertTrue(last.following)
+        assertTrue("way back ${last.returnDistM} m", last.returnDistM < 200.0)
+        assertFalse(alerts.toString(), WayHomeAlertGate.Alert.TURN_NOW in alerts)
+    }
+
+    @Test
+    fun `a route ending far from the start of the ride is not the way home`() = runBlocking {
+        var now = 1_000_000_000_000L
+        val wh = WayHome(nowMs = { now })
+        val engine = EtaEngine(model(), SegmentPipeline())
+        var lat = lat0
+        var last = WayHomeState()
+        repeat(10 * 60) {
+            now += 1000; lat += 5.0 * dLat
+            // the route ends 10 km north: a one-way ride, its rest is not the way home however short
+            val route = WayHome.RouteHome(60L, 300.0, lat0 + 10_000.0 * dLat, lon0)
+            if (wh.onTick(lat to lon0, 5.0, 0.0, 1.0, true, Surface.UNKNOWN, 0L)) last = wh.recompute(engine, 0L, route)
+        }
+        assertFalse(last.following)
+        assertEquals(3000.0, last.returnDistM, 200.0)
+    }
 }
