@@ -14,8 +14,9 @@ import kotlin.math.abs
  *  - if we beat Flow at the start only, consider reducing the function to
  *    pre-ride planning.
  *
- * A ride counts when it is valid for the regression (start SET, arrival entered)
- * and both the Flow and our prediction at the start are filled in.
+ * A ride counts when it is valid for the regression (start SET, arrival entered),
+ * both the Flow and our prediction at the start are filled in, and the route was
+ * ridden as planned ([deviated]).
  */
 object FlowComparison {
     const val MIN_RIDES = 6
@@ -27,7 +28,19 @@ object FlowComparison {
                  val midRides: Int, val maeMidOurs: Double?, val maeMidFlow: Double?, val verdict: Verdict)
 
     fun comparable(rides: List<RideRecord>) =
-        rides.filter { it.validForRegression && it.flowPredStartPct != null && it.ourPredStartPct != null }
+        rides.filter { it.validForRegression && it.flowPredStartPct != null && it.ourPredStartPct != null && !deviated(it) }
+
+    /**
+     * Shortened or changed on the way (18.F.1): the start predictions were made for the route loaded, so a ride
+     * more than 10 % off its distance, or 12 % off its ascent (routes of 200 m and more), compares nothing.
+     */
+    fun deviated(r: RideRecord): Boolean =
+        (r.routeDistanceM > 0 && abs(r.distanceM - r.routeDistanceM) / r.routeDistanceM > MAX_DISTANCE_OFF) ||
+            (r.routeAscentM >= MIN_ROUTE_ASCENT_M && r.ascentM >= 0 && abs(r.ascentM - r.routeAscentM) / r.routeAscentM > MAX_ASCENT_OFF)
+
+    private const val MAX_DISTANCE_OFF = 0.10
+    private const val MAX_ASCENT_OFF = 0.12
+    private const val MIN_ROUTE_ASCENT_M = 200.0
 
     /** Null until [MIN_RIDES] comparable rides exist. */
     fun evaluate(rides: List<RideRecord>): Result? {

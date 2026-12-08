@@ -22,6 +22,21 @@ class FlowComparisonTest {
         assertEquals(5, FlowComparison.comparable(rides).size)
     }
 
+    @Test fun `a shortened or changed ride is not compared with Flow (18 F 1)`() {
+        fun routed(km: Double, ascent: Double) = ride(30, 32.0, 40).apply {
+            routeDistanceM = 40_000.0; routeAscentM = 1000.0; distanceM = km * 1000.0; ascentM = ascent
+        }
+        val asPlanned = routed(41.0, 1080.0)          // 2.5 % and 8 % off: kept
+        val shortened = routed(30.0, 1000.0)          // 25 % shorter
+        val changed = routed(40.0, 1200.0)            // 20 % more ascent
+        val unknownAscent = routed(40.0, -1.0)        // no ascent recorded: the distance alone decides
+        val flatRoute = routed(40.0, 1000.0).apply { routeAscentM = 150.0 }   // under 200 m: ascent not checked
+        assertEquals(listOf(asPlanned, unknownAscent, flatRoute),
+            FlowComparison.comparable(listOf(asPlanned, shortened, changed, unknownAscent, flatRoute)))
+        // the regression still takes them
+        assertTrue(shortened.validForRegression && changed.validForRegression)
+    }
+
     @Test fun `stop when the start gain is under three points`() {
         val res = FlowComparison.evaluate(List(6) { ride(30, 34.0, 36) })!!
         assertEquals(4.0, res.maeStartOurs, 1e-9)

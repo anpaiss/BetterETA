@@ -3,6 +3,7 @@ package com.anpaiss.boschrange
 import com.anpaiss.bettereta.RouteWaypoint
 import com.anpaiss.bettereta.Surface
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -43,6 +44,29 @@ class ColdModelTest {
         assertTrue("Pirelli about 1: ${f.tyreFactor}", f.tyreFactor in 0.98..1.02)
         // at 3 °C, the cold of Palù on 6/12
         assertTrue("s at 3 °C ${f.s(3.0)}", f.s(3.0) in 1.44..1.48)
+    }
+
+    @Test fun `a ride with a stale start, nothing spent, is left out of every fit of s (18 E 4)`() {
+        val good = listOf(ride(1.24, 12.4), ride(1.31, 9.3), ride(1.28, 8.2))
+        val stale = RideRecord(1L, 750.0, 1.25).apply {
+            setStart(36, assumed = false)
+            repeat(400) { tick(2.78, 10.0, Surface.GRAVEL, 5.0, model, 8.0) }
+            arrivalPct = 36
+        }
+        assertEquals(0.0, stale.whReal!!, 1e-9)
+        assertTrue(stale.validForRegression)
+        assertFalse(stale.sensibleEnergy)
+        val f = ColdModel.fit(good + stale, null, 1.25)
+        assertEquals(3, f.rides)
+        assertEquals(ColdModel.fit(good, null, 1.25).s15, f.s15, 1e-12)
+        // an s far off the physics (a typo on the arrival) is no measurement either; a normal one is
+        assertFalse(ride(3.5, 8.0).sensibleEnergy)
+        assertTrue(ride(1.25, 8.0).sensibleEnergy)
+        // the tyre stats and the forecast's error band leave it out too
+        stale.tyres = pirelli
+        assertEquals(0, TyreStats.of(listOf(stale)).single().measured)
+        val five = List(5) { ride(1.25, 8.0) }
+        assertEquals(RangeForecast.relativeError(five), RangeForecast.relativeError(five + stale), 1e-12)
     }
 
     @Test fun `a wet ride costs 10 percent more and does not raise the dry days' s`() {

@@ -92,7 +92,7 @@ object RangeForecast {
      * used against what the battery really spent).
      */
     fun relativeError(rides: List<RideRecord>): Double {
-        val valid = rides.filter { it.validForRegression && it.whMech > 1.0 }
+        val valid = rides.filter { it.validForRegression && it.sensibleEnergy && it.whMech > 1.0 }
         if (valid.size < CALIBRATION_RIDES) return UNCALIBRATED_REL_ERROR
         return valid.map { r -> abs(r.whReal!! / r.whMech - r.sUsed) / r.sUsed }.average().coerceAtLeast(0.05)
     }

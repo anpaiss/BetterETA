@@ -33,7 +33,7 @@ class TyreStats(
 
         fun of(history: List<RideRecord>): List<TyreStats> =
             history.filter { it.tyres != null }.groupBy { it.tyres!!.id }.map { (id, rides) ->
-                val m = rides.filter { it.whReal != null && it.whMech >= MIN_WH_MECH }
+                val m = rides.filter { it.sensibleEnergy && it.whMech >= MIN_WH_MECH }
                 fun sOf(rs: List<RideRecord>) = if (rs.isEmpty()) null else rs.sumOf { it.whReal!! } / rs.sumOf { it.whMech }
                 val per = m.map { it.whReal!! / it.whMech }
                 val spread = if (per.size < 2) null else per.average().let { mean -> sqrt(per.sumOf { (it - mean) * (it - mean) } / (per.size - 1)) }

@@ -122,6 +122,14 @@ class RideRecord(
     val whReal: Double? get() = if (startAssumed) null else arrivalPct?.let { (startPct - it) / 100.0 * capacityWh }
     /** Start confirmed with SET and arrival entered: the only rides the regression of s may use. */
     val validForRegression: Boolean get() = !startAssumed && arrivalPct != null
+    /**
+     * Battery spent and s (battery Wh / mechanical Wh) physically sensible: a stale start % (36 → 36, nothing spent)
+     * is no measurement of s (18.E.4). Every fit or statistic of s takes only these rides.
+     */
+    val sensibleEnergy: Boolean get() {
+        val real = whReal ?: return false
+        return real > 0.0 && whMech > 0.0 && real / whMech in S_SENSIBLE_MIN..S_SENSIBLE_MAX
+    }
     val distanceKm: Double get() = distanceM / 1000.0
 
     /** Battery % the model believes now: anchor minus what was spent since the anchor, at the s of the day. */
@@ -257,6 +265,9 @@ class RideRecord(
         /** Bounds of [sToday], against a typo on the wheel. */
         const val S_TODAY_MIN = 0.8
         const val S_TODAY_MAX = 2.5
+        /** Bounds of a ride's s for [sensibleEnergy]. */
+        const val S_SENSIBLE_MIN = 0.5
+        const val S_SENSIBLE_MAX = 3.0
         /** Gradient bands in %, lower edge inclusive. */
         val GRADE_BANDS = listOf("lt-6", "-6..-3", "-3..3", "3..6", "6..10", "10..15", "ge15")
         private val GRADE_EDGES = doubleArrayOf(-6.0, -3.0, 3.0, 6.0, 10.0, 15.0)
