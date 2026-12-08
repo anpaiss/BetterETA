@@ -160,6 +160,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         private const val PLANNING_VALID_MS    = 3_600_000L       // a planned start % older than this is forgotten
         private const val LOW_ALERT_MIN_KM     = 0.5              // no "below threshold" alert before the ride has settled
         private const val LIVE_START_MAX_WH    = 5.0              // a first bike % with less mechanical Wh than this is still the start
+        private const val LIVE_START_JUMP_PCT  = 2                // a bike % this far from the start read already, before any Wh: a stale first %
         @Volatile var instance: BoschRangeExtension? = null
         const val BOSCH_DATA_PACKAGE = "com.anpaiss.boschdata"
         /** KarooSim's Forecast: the battery at arrival on routes it put in [PLAN_DIR] ([planRoutes]). */
@@ -332,7 +333,10 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
                 planningPct = pct; planningSetMs = now
                 logger.log("LDI  ", "Batteria dalla bici: $pct % → partenza pianificata")
             }
-            r.startAssumed && r.whMech < LIVE_START_MAX_WH -> {
+            // Also a start read from the bike already: its first % can be the one of the last ride, the real one a moment
+            // later (8/12/2026: 36 % of the day before, then 100 %, the ride saved 36 → 36 with nothing spent). Riding
+            // spends 1 % at a time, so only a bigger jump is a new start.
+            r.whMech < LIVE_START_MAX_WH && (r.startAssumed || kotlin.math.abs(pct - r.startPct) > LIVE_START_JUMP_PCT) -> {
                 synchronized(lock) { r.setStart(pct, assumed = false) }
                 // a PowerMore owner still gets it, without the %; during the Flow study it keeps the Flow reminder only
                 if (!prefs.powerMoreOwned && !flowStudyOpen()) startPopupJob?.cancel()
