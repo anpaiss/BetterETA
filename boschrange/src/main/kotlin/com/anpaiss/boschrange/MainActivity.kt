@@ -32,6 +32,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvBike: TextView
     private lateinit var tvOverlay: TextView
     private lateinit var tvStorage: TextView
+    private var testAlert: AlertPopup? = null
+
+    override fun onDestroy() {
+        testAlert?.close()
+        super.onDestroy()
+    }
     private lateinit var tvRide: TextView
     private lateinit var tvHistory: TextView
     private lateinit var tyreBox: LinearLayout
@@ -135,7 +141,8 @@ class MainActivity : AppCompatActivity() {
             text = "TEST WARNING (shows in 3 s)"
             setOnClickListener {
                 if (!Settings.canDrawOverlays(this@MainActivity)) { refresh(); return@setOnClickListener }
-                val alert = AlertPopup(applicationContext, "boschrange.test") { }
+                // one for the screen, closed with it: each one listens for the other popups (Gemini 18.L.1)
+                val alert = testAlert ?: AlertPopup(applicationContext, "boschrange.test") { }.also { testAlert = it }
                 window.decorView.postDelayed({
                     alert.show(getString(R.string.alert_low_title, 12), listOf("below the 15 % threshold", "on the current route"),
                         0xFFC62828.toInt(), com.anpaiss.karooswitches.popupturn.PopupTurn.PRIORITY_BATTERY, 10_000L)
