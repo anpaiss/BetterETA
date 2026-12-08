@@ -167,23 +167,45 @@ class MainActivity : AppCompatActivity() {
                 BetterEtaExtension.instance?.requestHistoryImport()
                 return@setOnCheckedChangeListener
             }
-            // Off first: the extension reads it live and stops using the position at once
-            prefs.locationConsent = false
-            prefs.locationConsentAtMs = 0L
-            sw.isEnabled = false
-            status.text = "Location off: deleting what was saved…"
-            Thread {
-                val ext = BetterEtaExtension.instance
-                if (ext != null) ext.forgetLocationData() else BetterEtaExtension.deleteLocationFiles(applicationContext)
-                runOnUiThread {
-                    if (isDestroyed) return@runOnUiThread
-                    sw.isEnabled = true
-                    status.text = locationStatus()
-                    renderLastRide()
-                    Toast.makeText(this, "Location off. Deleted: your speeds on each road, road surfaces, route copies and ride logs", Toast.LENGTH_LONG).show()
-                }
-            }.start()
+            // Off deletes what was learned from the position: ask first. The consent stays on until confirmed,
+            // so putting the switch back on comes through here as on == consent and does nothing.
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Turn off location?")
+                .setMessage("BetterETA will stop using your position and delete what it learned from it:\n\n" +
+                    "• what it learned about your speed on each road\n" +
+                    "• the road surfaces saved around your routes\n" +
+                    "• the copies of the routes you loaded\n" +
+                    "• the ride logs\n" +
+                    "• your last position\n" +
+                    "• the copy that lets you undo your last ride (\"don't count it\")\n\n" +
+                    "Your speed table (km/h per gradient and surface, no places in it), the ETA vs Karoo history " +
+                    "and the settings are kept.\n\n" +
+                    "This cannot be undone.")
+                .setPositiveButton("Turn off and delete") { _, _ -> turnLocationOff(sw, status) }
+                .setNegativeButton("Keep it on") { _, _ -> sw.isChecked = true }
+                .setOnCancelListener { sw.isChecked = true }
+                .show()
         }
+    }
+
+    /** Confirmed: consent off at once, then what came from the position deleted off the main thread. */
+    private fun turnLocationOff(sw: Switch, status: TextView) {
+        // Off first: the extension reads it live and stops using the position at once
+        prefs.locationConsent = false
+        prefs.locationConsentAtMs = 0L
+        sw.isEnabled = false
+        status.text = "Location off: deleting what was saved…"
+        Thread {
+            val ext = BetterEtaExtension.instance
+            if (ext != null) ext.forgetLocationData() else BetterEtaExtension.deleteLocationFiles(applicationContext)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                sw.isEnabled = true
+                status.text = locationStatus()
+                renderLastRide()
+                Toast.makeText(this, "Location off. Deleted: your speeds on each road, road surfaces, route copies and ride logs", Toast.LENGTH_LONG).show()
+            }
+        }.start()
     }
 
     private fun locationStatus(): String =

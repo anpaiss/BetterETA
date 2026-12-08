@@ -212,7 +212,7 @@ With it on:
 - Road surfaces come from the Karoo's offline maps. Only for the areas around your routes that the maps do not cover does it ask the public OpenStreetMap Overpass servers, sending only those areas.
 - It keeps on the Karoo only: the track you rode (for the way home), your speeds on each road (to learn your pace), the road surfaces around your routes, copies of the routes you load and a ride log for your own review. There is no account and no server of mine: nothing is sent to the developer. A RideStats backup, if you make one, copies the learned speeds to your own Google Drive.
 
-Turn it off at any time: BetterETA stops using your position at once and deletes the speeds on each road, the surface cache, the "don't count it" copy, the route copies, the logs and the last position. The learned speed table (km/h per gradient and surface, no places in it), the ETA vs Karoo history and the settings are kept.
+Turn it off at any time: the app first asks you to confirm, since this cannot be undone; then BetterETA stops using your position at once and deletes the speeds on each road, the surface cache, the "don't count it" copy, the route copies, the logs and the last position. The learned speed table (km/h per gradient and surface, no places in it), the ETA vs Karoo history and the settings are kept.
 
 ## For developers
 
