@@ -158,10 +158,11 @@ To move the time during the ride, say after a long stop, tap the **Switches** fi
 
 1. Download [`BetterETA.apk`](../../releases/latest/download/BetterETA.apk) from the latest release.
 2. Sideload it onto the Karoo, for example with `adb install -r BetterETA.apk`, or copy it to the device and open it there.
-3. Open **BetterETA** from the app list and grant the two permissions from the app page:
+3. Open **BetterETA** from the app list. At the top of the app page, read what BetterETA does with your location and turn on **Use my location**: until then it does nothing with your position (see [Privacy and location](#privacy-and-location)). Updating from an earlier version, turn it on once.
+4. Grant the two permissions from the app page:
    - **Allow reading offline maps**, the storage permission. BetterETA needs it to read the Karoo's maps for the surface and the recorded rides for the first learning. Granting it restarts the extension, and the import of your past rides starts by itself about twenty seconds later; the app page shows how many rides it found.
    - **Allow popup**, the "draw over other apps" permission, for the mandatory arrival time popup and the Switches popup. Without it no popup is shown and the fields still work.
-4. In the Karoo profile editor, add the fields you want to a ride page: the **BetterETA Dashboard** alone on a page, or the single fields next to native ones.
+5. In the Karoo profile editor, add the fields you want to a ride page: the **BetterETA Dashboard** alone on a page, or the single fields next to native ones.
 
 ![The BetterETA app: field style and the two permissions](docs/app-home.png)
 
