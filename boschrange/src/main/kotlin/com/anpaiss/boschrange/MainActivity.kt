@@ -124,7 +124,7 @@ class MainActivity : AppCompatActivity() {
                     // The tyre row as on the start popup: tyres on and two pairs at least; a tap here only previews
                     val pairs = if (prefs.tyresEnabled) prefs.tyrePairs else emptyList()
                     val labels = TyrePair.labels(pairs)
-                    popup.show(BatteryPopupController.Request("Battery now? (test)", 73, null, { _, _ -> }, {}, reminder = getString(R.string.reminder_flow_start),
+                    popup.show(BatteryPopupController.Request("Battery now? (test)", 73, null, { _, _ -> }, {},
                         tyres = if (pairs.size < 2) emptyList() else pairs.map { it.id to labels.getValue(it.id) }, tyreId = prefs.mountedPairId,
                         powerMore = if (prefs.powerMoreOwned) false else null))
                 }, 3_000L)

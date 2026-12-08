@@ -100,12 +100,13 @@ class RideRecord(
     var flowKmByMode: Map<String, Double>? = null
     // Flow's own arrival prediction (read from the Flow screenshots) and ours at the same km
     // (taken from the samples CSV), to compare the two on equal terms: see FlowComparison.
+    // Flow's numbers are always its prediction in SPORT mode (Andrea, 8/12/2026): set Flow to SPORT before reading them.
     var flowPredStartPct: Int? = null      // arrival % Flow predicted when the track was loaded
     var flowPredMidPct: Int? = null        // arrival % Flow predicted mid-ride, when available
     var ourPredStartPct: Double? = null    // our arrival prediction at km 0
     var ourPredMidPct: Double? = null      // our arrival prediction at flowShotMidKm
-    // FATTO on the popups: when and where Andrea took the Flow screenshots, so the
-    // Flow prediction and ours are compared at the same km. 0 = not taken.
+    // When and where Andrea took the Flow screenshots, so the Flow prediction and ours are compared
+    // at the same km; filled in by hand since the popup reminders went (8/12/2026). 0 = not taken.
     var flowShotStartMs: Long = 0L; var flowShotStartKm: Double = 0.0
     var flowShotMidMs: Long = 0L;   var flowShotMidKm: Double = 0.0
     var flowShotEndMs: Long = 0L

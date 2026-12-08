@@ -69,10 +69,6 @@ data class DebugState(
     val thresholdPct: Int = 10,
     /** Start % the forecast plans from before the ride (tap on a field to change it). */
     val planningPct: Int = 100,
-    // Flow screenshots (FATTO on the popups)
-    val flowShotStart: Boolean = false,
-    val flowShotMid: Boolean = false,
-    val flowShotEnd: Boolean = false,
     // history
     val historyRides: Int = 0,
     val historyValid: Int = 0,
@@ -211,7 +207,6 @@ open class DebugFieldDataType(
         } else {
             rows += "route" to "none"
         }
-        if (s.rideOpen) rows += "Flow" to "${tick(s.flowShotStart)} start ${tick(s.flowShotMid)} mid ${tick(s.flowShotEnd)} end"
         rows += "history" to "%d / %d valid".format(s.historyRides, s.historyValid)
         rows += "vs Flow" to "%d/%d rides".format(s.historyComparable, FlowComparison.MIN_RIDES)
         return PageContent(big, rows)
@@ -225,5 +220,4 @@ open class DebugFieldDataType(
 
     protected fun m(v: Double) = if (v >= 0) "%.0f".format(v) else "-"
     protected fun hm(sec: Double): String { val mnt = (sec / 60).toInt(); return "%d:%02d".format(mnt / 60, mnt % 60) }
-    private fun tick(done: Boolean) = if (done) "✓" else "○"
 }

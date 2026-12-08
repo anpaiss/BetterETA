@@ -76,7 +76,6 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
     private val consumerIds = mutableListOf<String>()
     private var tickerJob: Job? = null
     private var subscribed = false
-    private var startPopupJob: Job? = null
 
     private val debugState = MutableStateFlow(DebugState())
     private val visibleDataTypeIds = MutableStateFlow<Set<String>?>(null)
@@ -146,12 +145,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
 
     companion object {
         private const val TICK_MS              = 5_000L
-        // The start reminder after BetterETA's MTA popup: that one asks within a second or two of a start with a
-        // route (located at once standing at home), and PopupTurn holds ours while it is on screen. The 4.5 min of
-        // 13/10 were from before PopupTurn (14/11): they brought the popup with the rider already riding.
-        // After a stop of 5+ min the MTA is re-proposed at once, so ours waits 60 s.
-        private const val START_REMINDER_DELAY_MS = 15_000L
-        private const val START_REMINDER_SHOW_MS  = 15_000L
+        // After a stop of 5+ min BetterETA's MTA popup is re-proposed at once, so ours waits 60 s.
         private const val STOP_POPUP_DELAY_MS  = 60_000L
         private const val LONG_STOP_MS         = 5 * 60_000L
         private const val STOP_POPUP_DEDUP_MS  = 2 * 60_000L
@@ -338,10 +332,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             // spends 1 % at a time, so only a bigger jump is a new start.
             r.whMech < LIVE_START_MAX_WH && (r.startAssumed || kotlin.math.abs(pct - r.startPct) > LIVE_START_JUMP_PCT) -> {
                 synchronized(lock) { r.setStart(pct, assumed = false) }
-                // a PowerMore owner still gets it, without the %; during the Flow study it keeps the Flow reminder only
-                if (!prefs.powerMoreOwned && !flowStudyOpen()) startPopupJob?.cancel()
-                logger.log("LDI  ", "Batteria dalla bici: $pct % = partenza misurata a ${"%.1f".format(r.distanceKm)} km" +
-                    if (prefs.powerMoreOwned) "" else ", popup di partenza annullato")
+                logger.log("LDI  ", "Batteria dalla bici: $pct % = partenza misurata a ${"%.1f".format(r.distanceKm)} km")
             }
             else -> {
                 val before = r.estimatedPct()
@@ -419,17 +410,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             (if (prefs.tyresEnabled) ", gomme ${r.tyres?.name() ?: "non impostate"}" else ""))
         // No question at the start (Andrea, 7/12/2026: two stops in the first 100 m, gloves off and on): the start is
         // the bike's %, else taken as 100 % and put right by the bike or a later popup; PowerMore as at the last ride.
-        // While the Flow study is open only its reminder, after BetterETA's arrival-time popup, closing by itself.
-        startPopupJob?.cancel()
-        if (!flowStudyOpen()) return
-        startPopupJob = scope.launch {
-            delay(START_REMINDER_DELAY_MS)
-            if (synchronized(lock) { ride } !== r) return@launch   // the ride ended in the meantime (Gemini 17.H.2)
-            askBattery(getString(R.string.popup_title_flow), null, withCondition = false,
-                reminder = getString(R.string.reminder_flow_start),
-                onReminderDone = { flowShot(r) { it.flowShotStartMs = System.currentTimeMillis(); it.flowShotStartKm = it.distanceKm } },
-                showMs = START_REMINDER_SHOW_MS) { _, _ -> }
-        }
+        // No Flow screenshot reminders either: Andrea takes them himself (8/12/2026).
     }
 
     private fun onRideResume() {
@@ -448,20 +429,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         val now = System.currentTimeMillis()
         if (now - lastStopPopupMs < STOP_POPUP_DEDUP_MS) return
         val r = synchronized(lock) { ride } ?: return
-        if (startPopupJob?.isActive == true) return   // the start popup is still to come and asks first
-        if (liveFresh()) {                             // the bike says it itself: only the Flow reminder, while the study is open
-            if (!flowStudyOpen() || r.flowShotMidMs != 0L) return
-            lastStopPopupMs = now
-            scope.launch {
-                delay(STOP_POPUP_DELAY_MS)
-                if (rideState !is RideState.Recording || synchronized(lock) { ride } !== r) return@launch
-                askBattery(getString(R.string.popup_title_flow), null, withCondition = false,
-                    reminder = getString(R.string.reminder_flow_mid),
-                    onReminderDone = { flowShot(r) { it.flowShotMidMs = System.currentTimeMillis(); it.flowShotMidKm = it.distanceKm
-                        it.ourPredMidPct = forecast?.arrivalPct } }) { _, _ -> }
-            }
-            return
-        }
+        if (liveFresh()) return                        // the bike says it itself
         lastStopPopupMs = now
         logger.log("RIDE ", "Ripresa ($reason): chiedo la % attuale fra ${STOP_POPUP_DELAY_MS / 1000} s")
         scope.launch {
@@ -469,17 +437,13 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             if (rideState !is RideState.Recording || synchronized(lock) { ride } !== r) return@launch
             // the bike, off in the long stop, came back on in the meantime: it says the % itself
             if (liveFresh()) { logger.log("LDI  ", "Bici ricollegata dopo la sosta, nessun popup"); return@launch }
-            askBattery(getString(R.string.popup_title_now), Math.round(r.estimatedPct()).toInt().coerceIn(0, 100), withCondition = false,
-            reminder = getString(R.string.reminder_flow_mid),
-            onReminderDone = { flowShot(r) { it.flowShotMidMs = System.currentTimeMillis(); it.flowShotMidKm = it.distanceKm
-                it.ourPredMidPct = forecast?.arrivalPct } }) { pct, _ ->
+            askBattery(getString(R.string.popup_title_now), Math.round(r.estimatedPct()).toInt().coerceIn(0, 100), withCondition = false) { pct, _ ->
                 manualUpdate(pct)
             }
         }
     }
 
     private fun onRideEnd() {
-        startPopupJob?.cancel()
         val r = synchronized(lock) { ride } ?: return
         r.endMs = System.currentTimeMillis()
         captureStreams(r)
@@ -489,47 +453,12 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             "Wh meccanici ${"%.0f".format(r.whMech)} → stimati ${"%.0f".format(r.whEstimated)}, stima arrivo $est %")
         if (liveFresh()) {
             val soc = liveSoc
-            if (!flowStudyOpen()) {
-                logger.log("LDI  ", "Arrivo $soc % dalla bici, nessun popup")
-                finish(r, soc)
-                return
-            }
-            logger.log("LDI  ", "Arrivo $soc % dalla bici: solo il promemoria Flow")
-            askBattery(getString(R.string.popup_title_flow), null, withCondition = false,
-                reminder = flowEndReminder(r),
-                onReminderDone = { flowShot(r) { it.flowShotEndMs = System.currentTimeMillis() } },
-                onSkip = { finish(r, soc) }) { _, _ -> finish(r, soc) }
+            logger.log("LDI  ", "Arrivo $soc % dalla bici, nessun popup")
+            finish(r, soc)
             return
         }
-        val reminder = flowEndReminder(r)
         askBattery(getString(R.string.popup_title_end), est, withCondition = false,
-            reminder = reminder,
-            onReminderDone = { flowShot(r) { it.flowShotEndMs = System.currentTimeMillis() } },
             onSkip = { finish(r, null) }) { pct, _ -> finish(r, pct) }
-    }
-
-    /** The arrival reminder: the ride summary, plus the screenshots still missing. */
-    private fun flowEndReminder(r: RideRecord): String {
-        val missing = listOfNotNull(
-            if (r.flowShotStartMs == 0L) getString(R.string.reminder_flow_start) else null,
-            if (r.flowShotMidMs == 0L) getString(R.string.reminder_flow_mid) else null)
-        return getString(R.string.reminder_flow_end) +
-            if (missing.isEmpty()) "" else "\n" + getString(R.string.reminder_missing, missing.joinToString("; "))
-    }
-
-    /**
-     * The Flow comparison is still collecting rides: fewer than [FlowComparison.MIN_RIDES] comparable
-     * ones. Only then the Flow reminders show when the battery comes from the bike (14/11/2026).
-     * Research tooling for Andrea only: never in a release for users (remove or hide it first).
-     */
-    private fun flowStudyOpen(): Boolean = historyCounts.third < FlowComparison.MIN_RIDES
-
-    /** FATTO on a popup: marks when/where a Flow screenshot was taken. */
-    private fun flowShot(r: RideRecord, mark: (RideRecord) -> Unit) {
-        mark(r)
-        logger.log("FLOW ", "Screenshot Flow segnato a ${"%.1f".format(r.distanceKm)} km")
-        if (synchronized(lock) { ride === r }) saveCurrent()
-        publishDebug()
     }
 
     private fun finish(r: RideRecord, arrivalPct: Int?) {
@@ -609,9 +538,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
 
     private fun askBattery(title: String, initial: Int?, withCondition: Boolean, withTyres: Boolean = false, withPowerMore: Boolean = false,
                            mustTouch: Boolean = false,
-                           reminder: String? = null, onReminderDone: () -> Unit = {},
-                           onSkip: () -> Unit = {}, onTimeout: (() -> Unit)? = null,
-                           showMs: Long = BatteryPopupController.AUTO_DISMISS_MS, onSet: (Int, Condition?) -> Unit) {
+                           onSkip: () -> Unit = {}, onTimeout: (() -> Unit)? = null, onSet: (Int, Condition?) -> Unit) {
         if (!popup.canShow()) {
             logger.log("POPUP", "Permesso overlay assente: '$title' non chiesto")
             if (!overlayAlertShown) {
@@ -628,12 +555,12 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         val labels = TyrePair.labels(pairs)
         val tyres = if (pairs.size < 2) emptyList() else pairs.map { it.id to labels.getValue(it.id) }
         val powerMore = if (withPowerMore && prefs.powerMoreOwned) synchronized(lock) { ride?.capacityWh }?.let { it > Prefs.MAIN_WH } else null
-        popup.show(BatteryPopupController.Request(title, initial, cond, onSet, onSkip, onTimeout ?: onSkip, reminder, onReminderDone,
+        popup.show(BatteryPopupController.Request(title, initial, cond, onSet, onSkip, onTimeout ?: onSkip,
             tyres, prefs.mountedPairId, { id ->
                 prefs.mountedPairId = id
                 synchronized(lock) { ride?.tyres = prefs.mountedPair }
                 saveCurrent()
-            }, powerMore, ::setPowerMore, mustTouch, showMs))
+            }, powerMore, ::setPowerMore, mustTouch))
     }
 
     /** PowerMore on the bike today or not, from a popup or the app's settings: the open ride and the next ones. */
@@ -1018,8 +945,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
             lastUpdateKm = lastUpdate?.distanceKm ?: -1.0, lastUpdatePct = lastUpdate?.enteredPct ?: -1,
             lastUpdateAgeMin = lastUpdate?.let { ((System.currentTimeMillis() - it.timeMs) / 60_000L).toInt() } ?: -1,
             distanceKm = r.distanceKm, ascentKarooM = r.ascentM, movingS = r.movingS, temperatureC = r.temperatureC,
-            routeUnclassifiedPct = r.routeUnclassifiedPct, surfaceComplete = r.surfaceComplete,
-            flowShotStart = r.flowShotStartMs != 0L, flowShotMid = r.flowShotMidMs != 0L, flowShotEnd = r.flowShotEndMs != 0L)
+            routeUnclassifiedPct = r.routeUnclassifiedPct, surfaceComplete = r.surfaceComplete)
     }
 
     /** Snapshot for the app screen. */
@@ -1033,7 +959,6 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(planReceiver) }
-        startPopupJob?.cancel()
         tickerJob?.cancel()
         consumerIds.forEach { karooSystem.removeConsumer(it) }
         popup.hide()

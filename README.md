@@ -212,6 +212,7 @@ The repository holds two modules: `app`, the BetterETA extension, and `eta-core`
 - Build: `./gradlew :app:assembleDebug`; tests: `./gradlew :eta-core:testDebugUnitTest :app:testDebugUnitTest` (about 200 tests on the model, the ETA engine, the position on the route and a replay of recorded rides). The `karoo-ext` SDK and the shared [KarooSwitches](https://github.com/anpaiss/KarooSwitches) library come from GitHub Packages, which needs `gpr.user` / `gpr.key` in `~/.gradle/gradle.properties` (a token with `read:packages`).
 - CI: every push runs the tests and builds a debug APK. A tag `vX.Y` builds the release APK, signed with the repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`, and attaches it to a GitHub release as `BetterETA.apk` together with the Karoo extension manifest. `GPR_TOKEN` is the token the workflow uses for GitHub Packages.
 - Diagnostics on the device: `better_eta.log` (human-readable, three rotated generations) and `better_eta_samples.csv` (one row per second while recording, with every quantity next to the Karoo's own) in `Android/data/com.anpaiss.bettereta/files/`. The `tools/` folder has the Python scripts that replay those files through the model, which is how every change to the model is judged before it ships.
+- boschRange's comparison with Bosch Flow: Flow's predicted arrival % (`flow_pred_start_pct`, `flow_pred_mid_pct` in the ride history JSON, filled in by hand from the Flow screenshots) is always Flow's prediction in SPORT mode.
 
 <!-- battery:bettereta -->
 ## Battery use

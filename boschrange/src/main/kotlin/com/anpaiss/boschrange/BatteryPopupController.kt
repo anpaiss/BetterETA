@@ -41,8 +41,6 @@ class BatteryPopupController(
         val onSet: (pct: Int, condition: Condition?) -> Unit,
         val onSkip: () -> Unit,
         val onTimeout: () -> Unit = onSkip,   // the start popup takes the timeout as a confirmation
-        val reminder: String? = null,          // extra row "<reminder> [DONE]"; DONE closes the popup only when it asks nothing else
-        val onReminderDone: () -> Unit = {},
         val tyres: List<Pair<String, String>> = emptyList(),   // (pair id, label); empty = no tyre row
         val tyreId: String? = null,
         val onTyre: (String) -> Unit = {},                      // a tap on the row: the new mounted pair
@@ -198,41 +196,6 @@ class BatteryPopupController(
             }
         }
 
-        val reminderRow = if (req.reminder == null) null else LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            val label = TextView(context).apply {
-                text = req.reminder
-                setTextColor(Color.parseColor("#FFB74D"))
-                textSize = 14f
-                maxLines = 4
-            }
-            val btnDone = Button(context).apply {
-                text = context.getString(R.string.popup_done)
-                setTextColor(Color.WHITE)
-                textSize = 14f
-                background = GradientDrawable().apply { cornerRadius = dp(6f); setColor(Color.parseColor("#1565C0")) }
-                setOnClickListener {
-                    isEnabled = false
-                    text = "\u2713"
-                    label.setTextColor(Color.parseColor("#81C784"))
-                    logger.log("POPUP", "${req.title}: ${req.reminder} → FATTO")
-                    req.onReminderDone()
-                    // A Flow reminder alone (battery from the bike): nothing else to answer, DONE closes it
-                    if (req.initialPct == null && req.condition == null && req.tyres.isEmpty() && req.powerMore == null) {
-                        removeCurrent()
-                        req.onSet(0, null)
-                    }
-                }
-            }
-            val lpLabel = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            lpLabel.setMargins(dp(4f).toInt(), dp(6f).toInt(), dp(4f).toInt(), 0)
-            val lpBtn = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            lpBtn.setMargins(dp(4f).toInt(), dp(6f).toInt(), dp(4f).toInt(), 0)
-            addView(label, lpLabel)
-            addView(btnDone, lpBtn)
-        }
-
         btnSet = Button(context).apply {
             text = context.getString(R.string.popup_set)
             setTextColor(Color.WHITE)
@@ -281,7 +244,6 @@ class BatteryPopupController(
             conditionRow?.let { addView(it) }
             for (row in listOfNotNull(tyreRow, powerMoreRow)) addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4f).toInt(), dp(6f).toInt(), dp(4f).toInt(), 0) })
-            reminderRow?.let { addView(it) }
             addView(buttons)
         }
 
