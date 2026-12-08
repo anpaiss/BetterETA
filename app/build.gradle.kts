@@ -10,7 +10,7 @@ plugins {
 val releaseVersion: String =
     System.getenv("RELEASE_VERSION")?.removePrefix("v")?.takeIf { it.isNotBlank() } ?: "1.0"
 val buildNumber: Int = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0
-val appVersionCode: Int = if (buildNumber > 0) 100 + buildNumber else 3
+val appVersionCode: Int = if (buildNumber > 0) 200 + buildNumber else 3
 
 // The keystore travels as a base64 secret and is decoded next to the module,
 // outside build/ so `clean` cannot remove it mid-build. *.keystore is ignored.

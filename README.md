@@ -5,11 +5,29 @@
 
 # BetterETA
 
-> **Version 1.2** — install the APK from the [latest release](../../releases/latest/download/BetterETA.apk). Built and ridden by one rider on one Karoo 3 for three months; read [What to expect on a fresh install](#what-to-expect-on-a-fresh-install) and [What has been tested](#what-has-been-tested) before trusting it on a ride that matters.
+> **Version 1.3** — install the APK from the [latest release](../../releases/latest/download/BetterETA.apk). Built and ridden by one rider on one Karoo 3 for three months; read [What to expect on a fresh install](#what-to-expect-on-a-fresh-install) and [What has been tested](#what-has-been-tested) before trusting it on a ride that matters.
+
+> [!IMPORTANT]
+> **Location is off until you turn it on.** After installing or updating to 1.3, open BetterETA on the Karoo and turn on **Use my location** at the top of the app page. Your position says where you live and where you ride, so whether BetterETA may use it is your choice, made knowingly. Until you turn it on, the fields show "Location off". See [Privacy and location](#privacy-and-location).
 
 ![BetterETA: an arrival time that learns how you ride, gradient by gradient](docs/banner.png)
 
 An arrival time for the Hammerhead Karoo that learns how **you** ride. Instead of dividing the distance left by an average speed, BetterETA looks at every stretch of the route still ahead, asks "how fast do I usually ride a climb like this, on a surface like this?" and adds up the answers. It learns from the rides already stored on your Karoo, keeps learning on every ride, and adapts to the shape you are in today.
+
+## What's new in 1.3
+
+**After updating, open BetterETA on the Karoo and turn on "Use my location".** BetterETA now asks before using your position, and it starts switched off, also for those who update. Until you turn it on, the fields show "Location off". What it learned so far is kept.
+
+Why: your position says where you live and where you ride. Whether an extension may use it should be your choice, made knowingly, not something it takes for granted. So it starts off, and you decide.
+
+- **Big warnings you can read while riding**: turn back soon, turn back now, home after dusk and the lost margin on the arrival time now fill the screen with a large title and a few lines, red or amber, instead of the Karoo's thin strip at the top. A tap closes them. The radar bar on the left stays visible.
+- **Descents after a slow climb**: a day that starts slow on a climb (snow, mud, a heavy bike) no longer makes BetterETA slow on the descents too. A descent that is really slow still teaches it in a few minutes.
+- **Way Home on a loop**: past the half of a loop that ends at home, the rest of the route is your way back, so "Turn back soon" no longer appears a kilometre from home.
+- **Popups leave the radar bar visible**: the arrival-time and plan popups no longer cover the radar bar on the left edge.
+- **Urgent first**: when a warning comes while a message popup of another extension by the same author is on screen, the message makes way and the warning shows at once.
+- **Your location, your choice**: turning "Use my location" off asks first, then deletes what came from your position (speeds learned on each road, surface cache, route copies, logs). The grade and surface tables stay, they hold no places.
+
+Updating keeps the settings and, once the switch is on again, everything BetterETA learned.
 
 ## What's new in 1.2
 
