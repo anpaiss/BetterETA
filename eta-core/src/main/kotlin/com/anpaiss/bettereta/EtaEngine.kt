@@ -109,10 +109,12 @@ class EtaEngine(
         // classe di fondo, lo stesso con cui closeWayPass ha normato la velocità
         // salvata: con quello per pendenza la memoria tornava scalata di
         // f_foglia/f_classe (17/10, replay: 2,3 % medio per passaggio).
+        // In discesa quello della discesa (wayFactorFor, 08/12): la salita lenta
+        // non rallenta più la velocità ricordata in discesa.
         val mem = if (seg.wayKey != 0L) wayMemory?.estimate(seg.wayKey) else null
         if (mem != null) {
             val w = mem.passes / (mem.passes + 1.0)
-            val f = if (baseOnly) 1.0 else speedModel.dayFactorForSurface(seg.surface)
+            val f = if (baseOnly) 1.0 else speedModel.wayFactorFor(seg.gradePct, seg.surface)
             v = (w * mem.speedMs * f + (1.0 - w) * v).coerceAtLeast(0.5)
         }
         return SegmentSpeed(v, p.fromFallback, mem != null, phys != null)

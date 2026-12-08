@@ -31,8 +31,8 @@ package com.anpaiss.bettereta
  *  - il FATTORE DI GIORNATA: rapporto osservato/base appreso nel giro in
  *    corso, un numero globale più uno per bucket. La stima è base × fattore.
  *    Il globale impara da ogni campione a qualsiasi pendenza, così dieci
- *    minuti di salita lenta abbassano anche piano e discesa che devono
- *    ancora arrivare; quello per bucket prende il sopravvento man mano che
+ *    minuti di salita lenta abbassano anche il piano che deve ancora
+ *    arrivare (la discesa no, vedi sotto); quello per bucket prende il sopravvento man mano che
  *    il bucket vede campioni suoi (le proporzioni non sono uniformi: il 05/09
  *    le discese andavano a 0,55 della base, le salite a 0,8).
  *  Fino al 05/09 la base era l'unica memoria, con finestra di 20 minuti:
@@ -54,6 +54,15 @@ package com.anpaiss.bettereta
  *  7,0 dell'H+B puro, meglio in 7 giri su 10 (10/10: 5,0 contro 7,9);
  *  500 m–1,5 km equivalenti, 2 km e oltre peggio perché buttano via anche la
  *  salita vera con cui alcuni giri iniziano. La base impara da subito.
+ *  Dall'08/12 in discesa (pendenza <= [DESCENT_PCT]) il fattore di classe /
+ *  globale non rallenta: il genitore del bucket è max(1, genitore). Giro
+ *  08/12: f=0,64 da una salita lenta sulla neve, applicato ai 16 km di
+ *  discesa del Go Home → 71 min previsti, 34 reali. In discesa conta la
+ *  gravità, non le gambe. Il fattore del bucket stesso impara dalla discesa
+ *  in pochi minuti (anche se è lenta davvero); un genitore > 1 resta, perché
+ *  le giornate veloci sono veloci anche in discesa. Replay --carry su 17
+ *  giri (11/14 escluso, 294 %): 8,9 % contro 9,1; col genitore a 1.0 fisso
+ *  10,8 %, perché le giornate con f > 1 ci perdevano.
  *  Quando un bucket non ha abbastanza campioni, usa la velocità piana
  *  moltiplicata per un fattore di pendenza di default.
  *
@@ -84,6 +93,8 @@ class AdaptiveSpeedModel {
         private const val FACTOR_PRIOR        = 120
         private const val FACTOR_SHRINK       = 120.0
         private const val FACTOR_WARMUP_M     = 1000.0  // metri di movimento prima che il fattore impari
+        // Da qui in giù (%) è discesa: il fattore imparato altrove non la rallenta (08/12)
+        const val DESCENT_PCT = -4.0
         private const val RATIO_MIN          = 0.2
         private const val RATIO_MAX          = 3.0
         private const val ALPHA_GRADE        = 0.10   // Peso per lo smoothing della pendenza
@@ -251,7 +262,7 @@ class AdaptiveSpeedModel {
     ): Prediction {
         val idx = bucketIndex(gradePct)
         val raw = rawPredict(idx, surface, fallback, gradePct)
-        return Prediction((raw.speedMs * effectiveFactor(idx, surface)).coerceAtLeast(0.5), raw.fromFallback)
+        return Prediction((raw.speedMs * effectiveFactor(idx, surface, gradePct)).coerceAtLeast(0.5), raw.fromFallback)
     }
 
     /**
@@ -275,7 +286,7 @@ class AdaptiveSpeedModel {
         idx: Int,
         surface: Surface,
         fallback: FallbackSpeedProvider,
-        gradePct: Double = THRESHOLDS.getOrElse(idx) { THRESHOLDS.last() + 1.0 } - 0.5,
+        gradePct: Double = midGrade(idx),
     ): Prediction {
         surfaceBuckets(surface)?.let { sb ->
             if (sb[idx].count >= MIN_TRUSTED) return Prediction(sb[idx].ema, false)
@@ -288,15 +299,23 @@ class AdaptiveSpeedModel {
         )
     }
 
+    private fun midGrade(idx: Int): Double = THRESHOLDS.getOrElse(idx) { THRESHOLDS.last() + 1.0 } - 0.5
+
     /**
      * Fattore per (bucket, fondo). Fondo noto: quello di (classe, bucket), pesato
      * dai campioni visti, verso quello della classe, a sua volta verso il globale.
-     * Fondo ignoto: quello del bucket verso il globale.
+     * Fondo ignoto: quello del bucket verso il globale. In discesa il genitore
+     * conta solo se > 1: una salita lenta non rallenta la discesa (08/12).
      */
-    private fun effectiveFactor(idx: Int, surface: Surface = Surface.UNKNOWN): Double {
-        val c = surfaceClass(surface) ?: return shrink(bucketFactor[idx], bucketFactorN[idx], dayFactor)
-        return shrink(leafFactor[c][idx], leafFactorN[c][idx], classFactorOf(c))
+    private fun effectiveFactor(idx: Int, surface: Surface, gradePct: Double): Double {
+        val c = surfaceClass(surface)
+        val parent = descentParent(gradePct, if (c == null) dayFactor else classFactorOf(c))
+        return if (c == null) shrink(bucketFactor[idx], bucketFactorN[idx], parent)
+               else shrink(leafFactor[c][idx], leafFactorN[c][idx], parent)
     }
+
+    private fun descentParent(gradePct: Double, parent: Double): Double =
+        if (gradePct <= DESCENT_PCT) maxOf(1.0, parent) else parent
 
     private fun classFactorOf(c: Int): Double = shrink(classFactor[c], classFactorN[c], dayFactor)
 
@@ -318,7 +337,29 @@ class AdaptiveSpeedModel {
     /** Fattore di giornata efficace per una pendenza e un fondo: riscala velocità di base esterne (memoria per tratto). */
     @Synchronized
     fun dayFactorFor(gradePct: Double, surface: Surface = Surface.UNKNOWN): Double =
-        effectiveFactor(bucketIndex(gradePct), surface)
+        effectiveFactor(bucketIndex(gradePct), surface, gradePct)
+
+    /**
+     * Fattore con cui la memoria per tratto si salva (closeWayPass) e si rilegge
+     * (EtaEngine): deve essere lo stesso nei due versi (17/10). Sopra [DESCENT_PCT]
+     * quello della classe di fondo. In discesa quello imparato in discesa (i bucket
+     * sotto [DESCENT_PCT] della classe, insieme: un solo numero per tutta la
+     * discesa, come la classe) verso max(1, classe): la velocità ricordata su un
+     * tratto in discesa non si abbassa per una salita lenta (08/12: f=0,64 sulla
+     * memoria del 65-75 % della discesa del Go Home), ma segue la discesa stessa.
+     */
+    @Synchronized
+    fun wayFactorFor(gradePct: Double, surface: Surface = Surface.UNKNOWN): Double {
+        val parent = dayFactorForSurface(surface)
+        if (gradePct > DESCENT_PCT) return parent
+        val c = surfaceClass(surface)
+        val f = if (c == null) bucketFactor else leafFactor[c]
+        val n = if (c == null) bucketFactorN else leafFactorN[c]
+        var sum = 0.0
+        var count = 0
+        for (i in 0..bucketIndex(DESCENT_PCT)) { sum += f[i] * n[i]; count += n[i] }
+        return shrink(if (count > 0) sum / count else 1.0, count, maxOf(1.0, parent))
+    }
 
     /** Fattore di giornata della classe di fondo (asfalto / non asfalto); fondo ignoto → globale. */
     @Synchronized
@@ -327,7 +368,7 @@ class AdaptiveSpeedModel {
 
     /** Fattori efficaci per bucket, per log e diagnostica. */
     @Synchronized
-    fun effectiveFactors(): List<Double> = (0 until BUCKETS).map { effectiveFactor(it) }
+    fun effectiveFactors(): List<Double> = (0 until BUCKETS).map { effectiveFactor(it, Surface.UNKNOWN, midGrade(it)) }
 
     /**
      * Nuovo giro: il fattore di giornata riparte da 1 (la base resta).

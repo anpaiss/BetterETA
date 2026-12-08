@@ -73,6 +73,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
     // Passaggio in corso su una way: chiave, metri e secondi accumulati in movimento
     private var passKey   = 0L
     private var passDistM = 0.0
+    private var passRiseM = 0.0   // dislivello con segno (pendenza del Karoo): la pendenza media del passaggio
     private var passSec   = 0.0
     private var passSurface = Surface.UNKNOWN
 
@@ -1036,7 +1037,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                     if (!offRoute) pipeline.advanceByDistance(currentSpeedMs * tickSec)
 
                     // 2b. Memoria dei tempi per tratto: accumula il passaggio sulla way corrente
-                    trackWayPass(if (offRoute) 0L else pipeline.currentWayKey(), moving, currentSpeedMs, tickSec, currentSurface)
+                    trackWayPass(if (offRoute) 0L else pipeline.currentWayKey(), moving, currentSpeedMs, tickSec, currentSurface, currentGradePct)
 
                     // 3. Snap GPS (solo se fix recente)
                     val now      = System.currentTimeMillis()
@@ -1698,7 +1699,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
     // The pass is moved by the ticker and closed from the ride state, the navigation and the app: under this lock (Gemini 13.A.5)
     private val passLock = Any()
 
-    private fun trackWayPass(key: Long, moving: Boolean, speedMs: Double, tickSec: Double, surface: Surface) = synchronized(passLock) {
+    private fun trackWayPass(key: Long, moving: Boolean, speedMs: Double, tickSec: Double, surface: Surface, gradePct: Double) = synchronized(passLock) {
         if (key != passKey) {
             closeWayPass()
             passKey = key
@@ -1706,6 +1707,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         }
         if (moving && key != 0L) {
             passDistM += speedMs * tickSec
+            passRiseM += speedMs * tickSec * gradePct / 100.0
             passSec   += tickSec
         }
     }
@@ -1714,8 +1716,8 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         val key = passKey
         if (key != 0L && simGuard.learning && prefs.locationConsent && passDistM >= WAY_PASS_MIN_M && passSec >= WAY_PASS_MIN_SEC) {
             val speed  = passDistM / passSec
-            // Fattore della classe di fondo del tratto: è quello con cui la memoria verrà riletta
-            val factor = speedModel.dayFactorForSurface(passSurface).coerceIn(0.3, 3.0)
+            // Lo stesso fattore con cui la memoria verrà riletta: classe di fondo, in discesa quello della discesa
+            val factor = speedModel.wayFactorFor(passRiseM / passDistM * 100.0, passSurface).coerceIn(0.3, 3.0)
             val base   = speed / factor
             val merged = wayMemory.record(key, base, System.currentTimeMillis(), passDistM)
             val est = wayMemory.estimate(key)
@@ -1726,6 +1728,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         }
         passKey   = 0L
         passDistM = 0.0
+        passRiseM = 0.0
         passSec   = 0.0
     }
 
@@ -1745,6 +1748,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
     private fun discardWayPass() = synchronized(passLock) {
         passKey   = 0L
         passDistM = 0.0
+        passRiseM = 0.0
         passSec   = 0.0
     }
 

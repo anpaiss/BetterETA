@@ -62,7 +62,7 @@ BetterETA was closer on every one of those rides. On a route ridden before, the 
 
 **It keeps learning, slowly.** During a ride, every second spent moving forward on the route refines the table. The memory is long, about six hours of riding at each gradient, so one slow day with friends does not rewrite how you usually climb. Riding without a route counts too, for the gradient bands.
 
-**It notices the shape you are in today.** Within a ride, a "day factor" compares how you are riding right now with how you usually ride, and scales the whole forecast. Tired legs, a headwind, a loaded bike, company that rides slower: after the first kilometre the forecast follows. The factor starts fresh on every ride.
+**It notices the shape you are in today.** Within a ride, a "day factor" compares how you are riding right now with how you usually ride, and scales the whole forecast. Tired legs, a headwind, a loaded bike, company that rides slower: after the first kilometre the forecast follows. A slow climb does not slow the descents still ahead, though: downhill gravity does the work, and a descent learns its own pace within a few minutes of riding it. The factor starts fresh on every ride.
 
 **It remembers places.** Besides the table, BetterETA remembers how fast you actually rode each road or trail segment, in each direction, from the map data. When a route runs over a segment you have ridden before, that memory counts more than the table, and more with every pass. This is where the biggest gains come from: technical trails, villages, broken gravel, where the gradient alone does not tell how fast you go.
 

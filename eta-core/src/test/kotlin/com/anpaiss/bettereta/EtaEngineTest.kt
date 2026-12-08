@@ -197,6 +197,46 @@ class EtaEngineTest {
     }
 
     @Test
+    fun `a slow climb does not slow a descent remembered per way, and still slows a remembered climb`() = runBlocking {
+        // 08/12: f=0.64 from a slow snowy climb multiplied the remembered speeds of the Go Home descent
+        val emas   = listOf(9.2, 6.9, 6.3, 4.5, 3.6, 2.9, 2.1)
+        val counts = List(7) { 50_000 }
+        val model  = AdaptiveSpeedModel().also {
+            it.restore(AdaptiveSpeedModel.Snapshot(5.0, 50_000, emas, counts, pavedEmas = emas, pavedCounts = counts))
+        }
+        repeat(250) { model.update(6.3, 0.0, Surface.PAVED) }        // warm-up
+        repeat(2400) { model.update(3.6 * 0.6, 8.0, Surface.PAVED) } // 40 min climbing at 60 % of the base
+        val fClass = model.dayFactorForSurface(Surface.PAVED)
+        assertTrue("fClass=$fClass", fClass < 0.7)
+
+        // 1111 m at -8 % on way 42 (remembered at 10 m/s), then 1111 m at +8 % on way 44 (remembered at 3 m/s)
+        val pipeline = SegmentPipeline().also {
+            it.setRoute(listOf(RouteWaypoint(45.0000, 9.0, 433.0), RouteWaypoint(45.0100, 9.0, 344.0), RouteWaypoint(45.0200, 9.0, 433.0)))
+            it.applySurfaces(listOf(Surface.PAVED, Surface.PAVED, Surface.PAVED), listOf(42L, 42L, 44L))
+        }
+        val memory = WaySpeedMemory().also {
+            it.record(42L, 10.0, 1_000_000L, 1111.0)
+            it.record(44L, 3.0, 1_000_000L, 1111.0)
+        }
+        val segs = pipeline.remainingSegments()
+        val down = segs.filter { it.gradePct < 0 }
+        val up   = segs.filter { it.gradePct > 0 }
+        assertTrue(down.isNotEmpty() && up.isNotEmpty())
+        val eng  = EtaEngine(model, pipeline, wayMemory = memory)
+
+        fun expected(list: List<RouteSegment>, f: Double) = list.sumOf { seg ->
+            val est = memory.estimate(seg.wayKey)!!
+            val w = est.passes / (est.passes + 1.0)
+            seg.distanceM / (w * est.speedMs * f + (1.0 - w) * model.predict(seg.gradePct, seg.surface).speedMs)
+        }
+        // Descent: the remembered speed as it is; the bucket at its base too
+        assertEquals(expected(down, 1.0), eng.computeBreakdown(down).seconds.toDouble(), 1.0)
+        assertEquals(9.2, model.predict(down.first().gradePct, Surface.PAVED).speedMs, 1e-9)
+        // Climb: the day factor still applies
+        assertEquals(expected(up, fClass), eng.computeBreakdown(up).seconds.toDouble(), 1.0)
+    }
+
+    @Test
     fun `the timeline ends at the same time as the breakdown`() = runBlocking {
         // 1.1 km flat, then 1.1 km climbing 110 m (10 %)
         val (eng, _, pipeline) = engine(listOf(

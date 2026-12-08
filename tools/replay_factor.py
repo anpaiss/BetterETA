@@ -68,6 +68,7 @@ ALPHA_GRADE = 0.10
 BASE_WINDOW = 21600
 SURFACES = ('PAVED', 'GRAVEL', 'TRAIL', 'GNARLY')
 RATIO_MIN, RATIO_MAX = 0.2, 3.0
+DESCENT_PCT = -4.0
 
 
 def bucket_index(g):
@@ -160,8 +161,12 @@ class FactorModel:
     questi secondi / metri in movimento (10/10: coda alle stanghe nei primi
     3 minuti → f=0.89 sull'asfalto per tutto il giro). La base impara sempre.
     """
-    def __init__(self, snapshot, mode='bucket', pg=120, pl=120, s=120, w=900, up=None, name=None, base_window=BASE_WINDOW, carry_f=0.0, warm_s=0.0, warm_m=0.0, split=None, split_glob=False):
+    def __init__(self, snapshot, mode='bucket', pg=120, pl=120, s=120, w=900, up=None, name=None, base_window=BASE_WINDOW, carry_f=0.0, warm_s=0.0, warm_m=0.0, split=None, split_glob=False, desc=None):
         self.b = Buckets(snapshot, base_window)
+        # desc (08/12): in discesa (<= DESCENT_PCT) il genitore del fattore del bucket
+        # è 1.0 ('one') o max(1.0, classe/globale) ('max', produzione dall'08/12):
+        # la salita lenta non rallenta la discesa
+        self.desc = desc
         self.mode, self.pg, self.pl, self.s, self.w, self.up = mode, pg, pl, s, w, up
         # split (11/10): classe di fondo divisa per verso, 'UP' dai bucket >= split, 'DOWN' sotto
         # (il fattore asfalto imparato in salita non parla alla discesa e viceversa);
@@ -211,12 +216,18 @@ class FactorModel:
         gf = self.glob(i).f
         if self.mode == 'none':
             return gf
+        descent = self.desc and g <= DESCENT_PCT
         if self.mode == 'bucket' or c is None:
-            return shrink(self.bk[i], gf, self.s)
+            return shrink(self.bk[i], self._down(gf) if descent else gf, self.s)
         parent = shrink(self.cls[(c, self.regime(i))], gf, self.s)
+        if descent:
+            parent = self._down(parent)
         if self.mode == 'surface':
             return parent
         return shrink(self.leaf[c][i], parent, self.s)
+
+    def _down(self, p):
+        return 1.0 if self.desc == 'one' else max(1.0, p)
 
     def factor_class(self, g, surface):
         """Fattore con cui closeWayPass salva la memoria (dayFactorForSurface):
@@ -412,6 +423,8 @@ def variants(snap):
         lambda: FactorModel(snap, 'hier', 400, 0, 240, warm_m=1000, name='H+B  w1km pl0 S240'),
         lambda: FactorModel(snap, 'hier', 400, 30, 120, warm_m=1000, name='H+B  w1km pl30'),
         lambda: FactorModel(snap, 'bucket', 400, 0, 120, warm_m=1000, name='B    w1km pl0'),
+        lambda: FactorModel(snap, 'hier', 400, 120, 120, warm_m=1000, desc='one', name='H+B  w1km desc one'),
+        lambda: FactorModel(snap, 'hier', 400, 120, 120, warm_m=1000, desc='max', name='H+B  w1km desc max'),
     ]
 
 
@@ -542,6 +555,11 @@ def carry(args, snaps, ways):
         ('H+B  w1km pl0 S240', dict(mode='hier', pg=400, pl=0, s=240, base_window=21600, warm_m=1000)),
         ('H+B  w1km pl30',     dict(mode='hier', pg=400, pl=30, base_window=21600, warm_m=1000)),
         ('B    w1km pl0',      dict(mode='bucket', pg=400, pl=0, base_window=21600, warm_m=1000)),
+        # 08/12: discesa col genitore a 1.0 / a max(1.0, genitore). Carry su 17 giri:
+        # 'one' 27,5 % contro 25,8 (le giornate veloci, f > 1, ci perdono), 'max' 25,7;
+        # senza l'11/14 (294 %): 'one' 10,8 %, produzione 9,1, 'max' 8,9
+        ('H+B  w1km desc one', dict(mode='hier', pg=400, base_window=21600, warm_m=1000, desc='one')),
+        ('H+B  w1km desc max', dict(mode='hier', pg=400, base_window=21600, warm_m=1000, desc='max')),
     ]
     print(f"  {'variante':20s} " + ' '.join(f"{d[5:]:>12s}" for d, _ in rides) + "   media |err|  segno")
     for name, kw in configs:

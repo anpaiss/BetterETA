@@ -32,15 +32,58 @@ class DayFactorTest {
     }
 
     @Test
-    fun `slow climbing lowers the prediction for gradients not yet ridden`() {
+    fun `slow climbing lowers the prediction for flat gradients not yet ridden, not for descents`() {
         val m = trained().apply { pastWarmUp(6.0) }
         repeat(600) { m.update(3.4 * 0.6, 8.0) }       // ten minutes at 60% of the base on the steep bucket
         // Global prior 400 (17/09, was 120): (400 + 600 × 0.6) / 1000 = 0.76 — it used to reach 0.67
         assertTrue("factor ${m.currentDayFactor}", m.currentDayFactor in 0.7..0.85)
         val flat = m.predictSpeed(0.0)
         assertTrue("flat $flat should be scaled by the global factor", flat < 6.0 * 0.85 && flat > 6.0 * 0.6)
-        val descent = m.predictSpeed(-10.0)
-        assertTrue("descent $descent", descent < 7.7 * 0.85)
+        // 08/12: on a descent gravity rides, not the legs that were slow on the climb
+        assertEquals(7.7, m.predictSpeed(-10.0), 1e-9)
+    }
+
+    @Test
+    fun `a day factor of 0_64 learned on climbs leaves a known descent at its remembered speed`() {
+        // 08/12: 0.64 from a slow snowy climb, then Go Home, 16 km mostly downhill on ways ridden before
+        val m = trainedBySurface().apply { pastWarmUp(4.9) }
+        repeat(2400) { m.update(3.6 * 0.5, 8.0, Surface.PAVED) }
+        val f = m.dayFactorForSurface(Surface.PAVED)
+        assertTrue("climb factor $f", f in 0.6..0.7)
+        // The remembered speed of a descending way is rescaled by 1, not by the climb's factor
+        assertEquals(1.0, m.wayFactorFor(-8.0, Surface.PAVED), 1e-9)
+        assertEquals(1.0, m.wayFactorFor(-8.0), 1e-9)
+        assertEquals(9.2, m.predictSpeed(-8.0, Surface.PAVED), 1e-9)
+        // Climbs and flats keep the factor of the day, both for the buckets and for the way memory
+        assertEquals(f, m.wayFactorFor(8.0, Surface.PAVED), 1e-9)
+        assertEquals(f, m.wayFactorFor(-3.0, Surface.PAVED), 1e-9)
+        assertTrue(m.predictSpeed(0.0, Surface.PAVED) < 6.3 * 0.7)
+        assertTrue(m.predictSpeed(8.0, Surface.PAVED) < 3.6 * 0.6)
+    }
+
+    @Test
+    fun `the descent learns its own factor within minutes`() {
+        val fast = trainedBySurface().apply { pastWarmUp(4.9) }
+        repeat(2400) { fast.update(3.6 * 0.5, 8.0, Surface.PAVED) }
+        repeat(300) { fast.update(9.2 * 1.2, -8.0, Surface.PAVED) }   // five minutes at 1.2× the base
+        assertTrue("way ${fast.wayFactorFor(-8.0, Surface.PAVED)}", fast.wayFactorFor(-8.0, Surface.PAVED) > 1.08)
+        assertTrue("bucket ${fast.predictSpeed(-8.0, Surface.PAVED)}", fast.predictSpeed(-8.0, Surface.PAVED) > 9.2 * 1.08)
+
+        // An icy descent really is slow: it says so itself
+        val icy = trainedBySurface().apply { pastWarmUp(4.9) }
+        repeat(600) { icy.update(9.2 * 0.6, -8.0, Surface.PAVED) }
+        assertTrue("way ${icy.wayFactorFor(-8.0, Surface.PAVED)}", icy.wayFactorFor(-8.0, Surface.PAVED) < 0.8)
+        assertTrue("bucket ${icy.predictSpeed(-8.0, Surface.PAVED)}", icy.predictSpeed(-8.0, Surface.PAVED) < 9.2 * 0.8)
+    }
+
+    @Test
+    fun `a fast day still speeds up the descent`() {
+        val m = trainedBySurface().apply { pastWarmUp(4.9) }
+        repeat(1200) { m.update(3.6 * 1.3, 8.0, Surface.PAVED) }
+        val f = m.dayFactorForSurface(Surface.PAVED)
+        assertTrue("factor $f", f > 1.1)
+        assertEquals(f, m.wayFactorFor(-8.0, Surface.PAVED), 1e-9)
+        assertEquals(9.2 * f, m.predictSpeed(-8.0, Surface.PAVED), 1e-9)
     }
 
     @Test
