@@ -14,7 +14,9 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.Spinner
+import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 
 /**
@@ -36,6 +38,8 @@ class MainActivity : AppCompatActivity() {
         /** Fresh install: the automatic import finds no storage permission and the app has to say what to do. */
         const val HISTORY_NO_STORAGE = "Ride history: your past rides can't be imported, the storage permission is missing. " +
             "Tap ALLOW READING OFFLINE MAPS above, then IMPORT RIDE HISTORY NOW (the import also retries by itself at the next start)."
+        /** The past rides hold positions: they are read only with Location on. */
+        const val HISTORY_NO_LOCATION = "Ride history: turn on \"Use my location\" at the top first."
         const val PROMOTE_MIN_RIDES   = 5
         const val PROMOTE_MIN_GAIN_PP = 2.0
         const val PROMOTE_MAX_LOSS_PP = 3
@@ -45,6 +49,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         prefs = Prefs(this)
+        bindLocationConsent()
         bindStyleSpinner()
         bindWayHomeSpinners()
         val monthValues = listOf(3, 6, 12, 24, 0)
@@ -64,6 +69,11 @@ class MainActivity : AppCompatActivity() {
             val ext = BetterEtaExtension.instance
             if (ext == null) {
                 findViewById<TextView>(R.id.tv_history_status).text = "Ride history: extension not running"
+                return@setOnClickListener
+            }
+            // The rebuild clears the table, then the import would not run: nothing left
+            if (!prefs.locationConsent) {
+                findViewById<TextView>(R.id.tv_history_status).text = HISTORY_NO_LOCATION
                 return@setOnClickListener
             }
             androidx.appcompat.app.AlertDialog.Builder(this)
@@ -102,6 +112,8 @@ class MainActivity : AppCompatActivity() {
                 findViewById<TextView>(R.id.tv_history_status).text = "Ride history: extension not running"
             } else if (!storageGranted()) {
                 findViewById<TextView>(R.id.tv_history_status).text = HISTORY_NO_STORAGE
+            } else if (!prefs.locationConsent) {
+                findViewById<TextView>(R.id.tv_history_status).text = HISTORY_NO_LOCATION
             } else {
                 ext.requestHistoryImport()
                 findViewById<TextView>(R.id.tv_history_status).text = "Ride history: import started, see the log (HIST)"
@@ -137,6 +149,47 @@ class MainActivity : AppCompatActivity() {
                 .show("2:47", "Sample route (test)", listOf(Units.km1(33_500.0), Units.elevation(1235.0) + " D+", "± 9 min"))
         }
     }
+
+    /** "Use my location": on stores the consent and its time; off takes it back and deletes what came from the position. */
+    private fun bindLocationConsent() {
+        val sw = findViewById<Switch>(R.id.sw_location_consent)
+        val status = findViewById<TextView>(R.id.tv_location_status)
+        sw.isChecked = prefs.locationConsent
+        status.text = locationStatus()
+        sw.setOnCheckedChangeListener { _, on ->
+            if (on == prefs.locationConsent) return@setOnCheckedChangeListener
+            if (on) {
+                prefs.locationConsentAtMs = System.currentTimeMillis()
+                prefs.locationConsent = true
+                status.text = locationStatus()
+                Toast.makeText(this, "Location on: BetterETA uses your position from now on", Toast.LENGTH_SHORT).show()
+                // The automatic import at start was skipped without consent: now it can learn from past rides
+                BetterEtaExtension.instance?.requestHistoryImport()
+                return@setOnCheckedChangeListener
+            }
+            // Off first: the extension reads it live and stops using the position at once
+            prefs.locationConsent = false
+            prefs.locationConsentAtMs = 0L
+            sw.isEnabled = false
+            status.text = "Location off: deleting what was saved…"
+            Thread {
+                val ext = BetterEtaExtension.instance
+                if (ext != null) ext.forgetLocationData() else BetterEtaExtension.deleteLocationFiles(applicationContext)
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    sw.isEnabled = true
+                    status.text = locationStatus()
+                    renderLastRide()
+                    Toast.makeText(this, "Location off. Deleted: your speeds on each road, road surfaces, route copies and ride logs", Toast.LENGTH_LONG).show()
+                }
+            }.start()
+        }
+    }
+
+    private fun locationStatus(): String =
+        if (prefs.locationConsent) "On since " + java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault())
+            .format(java.util.Date(prefs.locationConsentAtMs))
+        else "Off: BetterETA does not use your position and the fields show \"Location off\"."
 
     // Stesso pattern del selettore stile di AxsRatio: i campi si ridisegnano
     // da soli via Prefs.styleFlow(), qui basta salvare la scelta.

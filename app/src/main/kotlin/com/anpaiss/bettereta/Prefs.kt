@@ -10,6 +10,21 @@ import kotlinx.coroutines.flow.callbackFlow
 class Prefs(ctx: Context) {
 
     val sp: SharedPreferences = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+    // Own file, not in the RideStats backup: a restore must never switch the location back on
+    private val consentSp: SharedPreferences = ctx.getSharedPreferences(CONSENT_NAME, Context.MODE_PRIVATE)
+
+    /**
+     * The rider's yes to using the Karoo's position, off until given in the app. Read live
+     * everywhere (an in-memory read), so turning it off stops the extension at once.
+     */
+    var locationConsent: Boolean
+        get() = consentSp.getBoolean(KEY_LOCATION_CONSENT, false)
+        set(v) = consentSp.edit().putBoolean(KEY_LOCATION_CONSENT, v).apply()
+
+    /** When the consent was given (epoch ms); 0 = never, or taken back. */
+    var locationConsentAtMs: Long
+        get() = consentSp.getLong(KEY_LOCATION_CONSENT_AT, 0L)
+        set(v) = consentSp.edit().putLong(KEY_LOCATION_CONSENT_AT, v).apply()
 
     // Default INK: è lo stile più vicino al look storico dei campi (valori
     // arancio su fondo scuro), quindi l'update non cambia l'aspetto a chi
@@ -67,6 +82,9 @@ class Prefs(ctx: Context) {
         get() = sp.getFloat(KEY_LAST_FIX_LON, 0f).toDouble()
         set(v) = sp.edit().putFloat(KEY_LAST_FIX_LON, v.toFloat()).apply()
 
+    /** Location turned off: the last fix goes with the rest. */
+    fun forgetLastFix() = sp.edit().remove(KEY_LAST_FIX_LAT).remove(KEY_LAST_FIX_LON).apply()
+
     /** Inizio (epoch ms) degli ultimi giri registrati con l'estensione in sella: il loro FIT non va reimportato. */
     var rideStartsMs: List<Long>
         get() = sp.getString(KEY_RIDE_STARTS, null).orEmpty().split(';').mapNotNull { it.toLongOrNull() }
@@ -94,6 +112,9 @@ class Prefs(ctx: Context) {
 
     companion object {
         private const val NAME = "better_eta_prefs"
+        private const val CONSENT_NAME = "better_eta_consent"
+        private const val KEY_LOCATION_CONSENT = "location_consent"
+        private const val KEY_LOCATION_CONSENT_AT = "location_consent_at"
         private const val KEY_HISTORY_MONTHS = "history_months"
         private const val KEY_RIDE_STARTS = "ride_starts_ms"
         private const val KEY_EXCLUDED_STARTS = "excluded_ride_starts_ms"

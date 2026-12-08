@@ -251,6 +251,25 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         private const val ALERT_SHOW_MS = 20_000L
         /** How often [RouteTimes.live] is worked out again during a ride. */
         private const val ROUTE_TIMES_EVERY_MS = 20_000L
+        /**
+         * Every file kept from the position, deleted when the location is turned off: the
+         * per-road speeds, the surface cache (the areas the routes went through), the "don't count
+         * it" photo (a copy of the speeds), the route copies for replays, the logs and the last fix.
+         * Static: the app calls it too when the extension is not running.
+         */
+        fun deleteLocationFiles(ctx: Context) {
+            val internal = ctx.filesDir
+            listOf("way_speeds.txt", "way_speeds.txt.tmp", "surface_ways.txt", "surface_ways.txt.tmp", "surface_cache.json")
+                .forEach { java.io.File(internal, it).delete() }
+            java.io.File(internal, "last_ride").deleteRecursively()
+            for (dir in listOfNotNull(internal, ctx.getExternalFilesDir(null))) {
+                java.io.File(dir, "routes").deleteRecursively()
+                dir.listFiles { f -> f.name.startsWith("better_eta") && (f.name.endsWith(".log") || f.name.endsWith(".csv")) }
+                    ?.forEach { it.delete() }
+            }
+            Prefs(ctx).forgetLastFix()
+        }
+
         /** Istanza viva del servizio, per la schermata dell'app (stesso processo). */
         @Volatile var instance: BetterEtaExtension? = null
 
@@ -347,7 +366,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         sampleLog = SampleLog(applicationContext)
         logger.log("SYS  ", "Sample log: ${sampleLog.path}")
         surfaceClassifier = SurfaceClassifier(applicationContext, logger,
-            MapsforgeSurfaceSource(applicationContext, logger))
+            MapsforgeSurfaceSource(applicationContext, logger), allowed = { prefs.locationConsent })
         prefs = Prefs(applicationContext)
         simState = KarooSimState(applicationContext, extensionScope)
         simState.start()
@@ -395,6 +414,8 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
             consumerIds += karooSystem.addConsumer(
                 OnNavigationState.Params, { _ -> }, {}
             ) { event: OnNavigationState ->
+                // The route is where the rider will be: without consent it is not read, saved or looked up
+                if (!prefs.locationConsent) return@addConsumer
                 val nav = event.state
                 logger.log("ROUTE", "Stato ricevuto: ${nav::class.simpleName}")
 
@@ -750,6 +771,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
 
             // ── Posizione GPS ─────────────────────────────────────────────────────
             consumerIds += karooSystem.addConsumer({ _ -> }, {}) { event: OnLocationChanged ->
+                if (!prefs.locationConsent) return@addConsumer   // the rider has not said yes: the fix is not even read
                 if (lastGpsUpdateMs == 0L) {
                     logger.log("GPS  ", "Primo fix: %.5f, %.5f".format(event.lat, event.lng))
                 }
@@ -793,10 +815,11 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                         speedModel.newRide()
                         gpsGate.reset()
                         freeRideSamples = 0
-                        liveRideStartMs = System.currentTimeMillis()
+                        // Without consent nothing is learned live: the FIT import may still learn this ride later
+                        liveRideStartMs = if (prefs.locationConsent) System.currentTimeMillis() else 0L
                         if (simGuard.newRide(simState.active())) {
                             onSimRide()   // niente foto per "non contarlo": resta quella dell'ultimo giro vero
-                        } else {
+                        } else if (prefs.locationConsent) {
                             // Subito nelle prefs, non al primo salvataggio: se il Karoo riavvia
                             // l'estensione nei primi minuti, il FIT di questo giro non va reimportato
                             prefs.rideStartsMs = prefs.rideStartsMs + liveRideStartMs
@@ -844,6 +867,15 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                     val tickNowMs = System.currentTimeMillis()
                     val tickSec   = ((tickNowMs - lastTickMs) / 1000.0).coerceIn(0.5, 2.0)
                     lastTickMs    = tickNowMs
+
+                    // Location off: nothing from the position is used, kept or alerted on; the fields say why
+                    if (!prefs.locationConsent) {
+                        if (!locationDropped) { dropLocationState(); locationDropped = true }
+                        etaState.value = EtaState(status = "Location off")
+                        wayHomeState.value = WayHomeState()
+                        continue
+                    }
+                    locationDropped = false
 
                     // Stato KarooSim dalla cache (rilettura in background, mai bloccante)
                     val simActive = simState.active()
@@ -1546,6 +1578,8 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
      */
     private suspend fun importRideHistory(auto: Boolean) {
         if (historyImportRunning) return
+        // The FIT files hold the past rides' positions: read only with the rider's consent
+        if (!prefs.locationConsent) { logger.log("HIST ", "Import storico: posizione non consentita nell'app"); return }
         if (rideState is RideState.Recording) { logger.log("HIST ", "Import storico rimandato: registrazione in corso"); return }
         val storage = applicationContext.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED &&
@@ -1571,6 +1605,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
             val excludedStarts = prefs.excludedRideStartsMs
             for (f in todo) {
                 if (rideState is RideState.Recording) { logger.log("HIST ", "Import storico interrotto: registrazione avviata"); break }
+                if (!prefs.locationConsent) { logger.log("HIST ", "Import storico interrotto: posizione non più consentita"); break }
                 val t0 = System.currentTimeMillis()
                 val records = runCatching { FitRecordReader.read(f.readBytes()) }
                     .onFailure { logger.logError("HIST ", "FIT ${f.name} non leggibile", it) }
@@ -1603,6 +1638,12 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                 val classes = Surface.entries.joinToString(", ") { s -> "%.1f %s".format((summary.kmByClass[s] ?: 0.0) / 1000, s.name.lowercase()) }
                 logger.log("HIST ", "${fmt.format(Date(summary.startMs))} ${f.name.take(8)}: %.1f km, ${summary.records} record, ${summary.accepted} accettati, ${summary.passes} passaggi way, %d ms | $classes".format(
                     summary.distanceM / 1000, System.currentTimeMillis() - t0))
+            }
+            if (!prefs.locationConsent) {
+                // Turned off meanwhile: what this import learned from positions is dropped, not saved
+                wayMemory.clear()
+                surfaceClassifier.clear()
+                return
             }
             surfaceClassifier.autoSave = true
             surfaceClassifier.saveNow()
@@ -1671,7 +1712,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
 
     private fun closeWayPass() = synchronized(passLock) {
         val key = passKey
-        if (key != 0L && simGuard.learning && passDistM >= WAY_PASS_MIN_M && passSec >= WAY_PASS_MIN_SEC) {
+        if (key != 0L && simGuard.learning && prefs.locationConsent && passDistM >= WAY_PASS_MIN_M && passSec >= WAY_PASS_MIN_SEC) {
             val speed  = passDistM / passSec
             // Fattore della classe di fondo del tratto: è quello con cui la memoria verrà riletta
             val factor = speedModel.dayFactorForSurface(passSurface).coerceIn(0.3, 3.0)
@@ -1767,6 +1808,54 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         val when_ = snap.starts.joinToString(", ") { fmt.format(Date(it)) }
         logger.log("RIDE ", "Giro escluso (non contarlo): $when_ — modello, memoria tratti, storico ed elenco FIT ripristinati a prima del giro")
         return "Ride of $when_ excluded: model, way memory and history restored"
+    }
+
+    // ── Location consent ─────────────────────────────────────────────────
+
+    /** Set by the ticker once it has dropped the position, the route and the track after consent went. */
+    @Volatile private var locationDropped = false
+
+    /** On the ticker, which owns the route and the track: everything that came from the position, out of memory. */
+    private suspend fun dropLocationState() {
+        routeJob?.cancel()
+        locationFlow.value = null
+        lastGpsUpdateMs = 0L
+        discardWayPass()
+        wayHome.reset()
+        wayHomeAlerts.reset()
+        pipeline.setRoute(emptyList())
+        RouteTimes.clear()
+        lastRoutePolyline = ""
+        lastRouteSource = ""
+        lastRouteEnd = null
+        lastWaypointsForSurfaces = null
+        surfacesApplied = false
+        navActive = false
+        routePois = emptyList()
+        initialRemainingSec = -1L
+        movingElapsedSec = 0L
+        resultRecorded = false
+        synchronized(etaSamples) { etaSamples.clear() }
+        planPopup.hide()
+        mtaPopup.hide()
+        logger.log("PRIV ", "Posizione non consentita: posizione, route e traccia del giro non in uso")
+    }
+
+    /**
+     * The app turned the location off: the per-road speeds, the surface cache, the "don't count it"
+     * photo, the route copies, the logs and the last fix are deleted. Blocking (up to ~5 s): call it
+     * off the main thread.
+     */
+    fun forgetLocationData() {
+        // The ticker drops the route and the track first; an import stops at its next ride
+        val until = System.currentTimeMillis() + 5_000L
+        while ((!locationDropped || historyImportRunning) && System.currentTimeMillis() < until) Thread.sleep(100)
+        discardWayPass()
+        wayMemory.clear()
+        surfaceClassifier.clear()
+        lastRide.delete()
+        deleteLocationFiles(applicationContext)
+        logger.log("PRIV ", "Posizione revocata nell'app: memoria tratti, cache fondo, foto dell'ultimo giro, tracce e log cancellati")
     }
 
     // ── Backup in RideStats (BackupProvider) ──────────────────────────────
@@ -1948,7 +2037,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
      * overlay non chiede nulla (l'MTA resta impostabile solo col popup).
      */
     private fun maybeAskMta() {
-        if (rideState !is RideState.Recording || !navActive) return
+        if (rideState !is RideState.Recording || !navActive || !prefs.locationConsent) return
         if (!prefs.mtaEnabled) {
             // Spento dalla pagina Switches: il giro va senza MTA (si può sempre
             // riaccendere e impostare dal popup Switches)

@@ -29,6 +29,8 @@ class SurfaceClassifier(
     context: Context,
     private val logger: RideLogger,
     private val offlineMaps: MapsforgeSurfaceSource? = null,
+    /** False = the rider has not allowed the location: no route area is looked up or cached. */
+    private val allowed: () -> Boolean = { true },
 ) {
 
     private val cacheFile = File(context.filesDir, "surface_ways.txt")
@@ -71,7 +73,7 @@ class SurfaceClassifier(
      */
     @Synchronized
     fun classify(waypoints: List<RouteWaypoint>): Result? {
-        if (waypoints.size < 2) return null
+        if (waypoints.size < 2 || !allowed()) return null
         val store = loadStore()
 
         var match = store.match(waypoints)
@@ -104,6 +106,7 @@ class SurfaceClassifier(
             runs = outside.map { runs[it] }; chains = outside.map { chains[it] }
         }
 
+        if (!allowed()) return null   // turned off while the maps were read: nothing goes out
         val sinceFailMs = System.currentTimeMillis() - lastFetchFailMs
         if (lastFetchFailMs > 0L && sinceFailMs < RETRY_BACKOFF_MS) {
             logger.log("SURF ", "Overpass fallito ${sinceFailMs / 1000}s fa — ritento tra ${(RETRY_BACKOFF_MS - sinceFailMs) / 1000}s; " +
@@ -262,6 +265,14 @@ class SurfaceClassifier(
         if (!autoSave) return
         runCatching { AtomicText.write(cacheFile, store.serialize()) }
             .onFailure { logger.logError("SURF ", "Salvataggio cache fondo fallito", it) }
+    }
+
+    /** Location turned off: the cached ways go, in memory and on disk (they map where the routes went). */
+    @Synchronized
+    fun clear() {
+        store = null
+        cacheFile.delete()
+        legacyCacheFile.delete()
     }
 
     /** Salvataggio esplicito (fine import storico). */

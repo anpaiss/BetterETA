@@ -3,6 +3,9 @@
     <string name="app_name">BetterETA</string>
     <string name="extension_name">BetterETA</string>
 
+    <string name="location_notice">Location — BetterETA needs your permission. During a ride it uses your Karoo\'s position and the route you load to estimate your arrival, the way home and the time left before dark. It also learns your pace from the rides already recorded on your Karoo. It reads road surfaces from the Karoo\'s offline maps and asks OpenStreetMap servers (Overpass) only for the areas around your routes that the maps don\'t cover, sending only those areas. It keeps on the Karoo only: the track you rode (for the way home), your speeds on each road (to learn your pace), the road surfaces around your routes, copies of the routes you load and a ride log for your own review. Nothing is sent to the developer. If you back up with RideStats, your speeds go to your own Google Drive. Turn this off at any time: BetterETA stops using your position at once and deletes what it saved.</string>
+    <string name="location_switch">Use my location</string>
+
     <string name="eta_master_name">BetterETA Dashboard</string>
     <string name="eta_master_desc">Full page: arrival time, time to go with its uncertainty, pace vs plan or mandatory arrival time and margin</string>
 

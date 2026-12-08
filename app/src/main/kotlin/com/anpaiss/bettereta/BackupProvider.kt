@@ -10,6 +10,9 @@ import com.anpaiss.karooswitches.backup.ExtensionBackupProvider
 class BackupProvider : ExtensionBackupProvider() {
     override val prefsNames = listOf("better_eta_prefs", "better_eta_model", "better_eta_results")
     override val files = listOf("way_speeds.txt", "imported_fits.txt", "last_ride")
-    override fun restoreRefusal() = BetterEtaExtension.instance?.restoreRefusal()
+    // A restore brings back the per-road speeds: only while the rider allows the location
+    override fun restoreRefusal() =
+        if (context?.let { Prefs(it).locationConsent } != true) "Not now: Location is off in BetterETA"
+        else BetterEtaExtension.instance?.restoreRefusal()
     override fun afterRestore() { BetterEtaExtension.instance?.reloadAfterRestore() }
 }

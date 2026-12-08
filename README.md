@@ -201,9 +201,17 @@ Honestly, this:
 
 Bug reports and rides that went wrong are welcome as [issues](../../issues). Please include the Karoo model, the Karoo OS version and, if you can, the log file: `Android/data/com.anpaiss.bettereta/files/better_eta.log` on the Karoo's storage, readable over USB.
 
-## Privacy
+## Privacy and location
 
-Everything runs and stays on the Karoo: the table, the memory of places, the comparison history, the logs. There is no account and no server of mine. The only network use is the fallback for the surface, a request to the public OpenStreetMap Overpass servers with the coordinates of the stretches of route that the offline maps do not cover; with the maps installed it never happens.
+BetterETA asks before using your location. Until you turn on **Use my location** at the top of the app page it does nothing with your position: the fields show "Location off", there are no alerts or popups, and the import of past rides waits.
+
+With it on:
+
+- During a ride it uses the Karoo's position and the route you load to estimate your arrival, the way home and the time left before dark, and it learns your pace from the rides already recorded on the Karoo.
+- Road surfaces come from the Karoo's offline maps. Only for the areas around your routes that the maps do not cover does it ask the public OpenStreetMap Overpass servers, sending only those areas.
+- It keeps on the Karoo only: the track you rode (for the way home), your speeds on each road (to learn your pace), the road surfaces around your routes, copies of the routes you load and a ride log for your own review. There is no account and no server of mine: nothing is sent to the developer. A RideStats backup, if you make one, copies the learned speeds to your own Google Drive.
+
+Turn it off at any time: BetterETA stops using your position at once and deletes the speeds on each road, the surface cache, the "don't count it" copy, the route copies, the logs and the last position. The learned speed table (km/h per gradient and surface, no places in it), the ETA vs Karoo history and the settings are kept.
 
 ## For developers
 
