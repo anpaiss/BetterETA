@@ -41,6 +41,8 @@ class PlanPopupController(
 
     companion object {
         private const val AUTO_DISMISS_MS = 45_000L
+        /** Share of the screen width kept free on the left for the Karoo's radar bar. */
+        private const val RADAR_STRIP = 0.12f
     }
 
     fun canShow(): Boolean = Settings.canDrawOverlays(context)
@@ -115,17 +117,18 @@ class PlanPopupController(
             })
         }
 
+        // The Karoo's radar bar on the left edge (cars behind) stays visible (Andrea, 8/12/2026).
+        val width = context.resources.displayMetrics.widthPixels
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            width - (width * RADAR_STRIP).toInt(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.TOP or Gravity.END
             x = 0
             y = dp(12f).toInt()
-            horizontalMargin = 0.03f
         }
 
         runCatching { wm.addView(root, params) }

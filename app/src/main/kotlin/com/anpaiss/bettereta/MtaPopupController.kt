@@ -48,6 +48,8 @@ class MtaPopupController(
     companion object {
         // Le rotelle richiedono più tempo dei due bottoni di PoiAhead (25 s)
         private const val AUTO_DISMISS_MS = 45_000L
+        /** Share of the screen width kept free on the left for the Karoo's radar bar. */
+        private const val RADAR_STRIP = 0.12f
         private val MINUTE_LABELS = Array(60 / ArrivalMargin.MINUTE_STEP) { "%02d".format(it * ArrivalMargin.MINUTE_STEP) }
     }
 
@@ -173,17 +175,18 @@ class MtaPopupController(
             addView(buttons)
         }
 
+        // The Karoo's radar bar on the left edge (cars behind) stays visible (Andrea, 8/12/2026).
+        val width = context.resources.displayMetrics.widthPixels
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            width - (width * RADAR_STRIP).toInt(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.TOP or Gravity.END
             x = 0
             y = dp(40f).toInt()
-            horizontalMargin = 0.04f
         }
 
         runCatching { wm.addView(root, params) }
