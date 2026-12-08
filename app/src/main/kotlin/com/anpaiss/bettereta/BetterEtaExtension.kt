@@ -82,6 +82,8 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
     private val wayHome = WayHome()
     internal val wayHomeState = MutableStateFlow(WayHomeState())
     private val wayHomeAlerts = WayHomeAlertGate(WAY_HOME_ALERT_LEAD_SEC)
+    // Go Home (the Karoo navigating to "Home"): prediction and real arrival, GOHOME lines in the log
+    private val goHome = GoHomeLog()
     @Volatile private var civilDuskAtMs = 0L   // epoch ms from the Karoo's time-to-dusk stream, 0 = not published yet
     @Volatile private var sunsetAtMs = 0L
     private var wayHomeRecomputes = 0
@@ -283,6 +285,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         private const val GPS_TIMEOUT_MS       = 10_000L
         private const val PREFS_NAME           = "better_eta_model"
         private const val LOG_INTERVAL_TICKS   = 60       // 1 riga ETA al minuto
+        private const val GO_HOME_SURFACE_WAIT_MS = 60_000L // Go Home: the prediction waits for the surfaces up to this
         private const val SNAP_LOG_THRESHOLD   = 50.0     // logga snap solo se > 50m
         // Popup MTA: attesa massima di un ETA con posizione agganciata dal GPS,
         // così le rotelle partono dall'arrivo stimato da dove sei (giro 05/09:
@@ -471,6 +474,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                     else -> {
                         logger.log("ROUTE", "Stato non gestito → ETA sospeso, route in memoria")
                         navActive = false
+                        endGoHome("navigation closed")
                         maybeRecordAtEnd("Navigazione chiusa")
                         return@addConsumer
                     }
@@ -560,6 +564,9 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                 logger.log("ROUTE", "[$source] '$routeName' dist=${routeTotalDistM.toInt()}m " +
                     "climbs=${routeClimbs.size} (asc=${routeClimbs.sumOf { it.totalElevation }.toInt()}m)")
                 sampleLog.ride(routeName, routeTotalDistM, polyline.hashCode())
+                // A new way home (the Karoo recalculates it often) keeps the Go Home under way
+                if (source == "NavigatingToDestination" && routeName.equals("Home", ignoreCase = true)) goHome.start()
+                else endGoHome("route '$routeName'")
 
                 // Route diversa ma stessa destinazione (ricalcolo, "back to start"
                 // verso il punto di partenza, ...): campioni e baseline restano
@@ -848,6 +855,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                 if (state is RideState.Idle && rideState !is RideState.Idle && navActive) {
                     maybeRecordAtEnd("Giro chiuso")
                 }
+                if (state is RideState.Idle) endGoHome("ride ended")
                 rideState = state
             }
 
@@ -1130,6 +1138,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                             resultRecorded = true
                             recordEtaComparison(movingElapsedSec)
                         }
+                        goHome.end(now, 0.0, "arrived")?.let { logger.log("GOHOME", it) }
                         etaState.value = EtaState(
                             hasRoute               = true,
                             status                 = "Arrived",
@@ -1207,6 +1216,10 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                     }
 
                     val locatedNow = pipeline.isLocated()
+                    // Go Home: the first prediction from where the rider is, with the surfaces (way memory) or after a minute
+                    if (locatedNow && !gpsStale && (surfacesApplied || now - routeLoadedMs > GO_HOME_SURFACE_WAIT_MS)) {
+                        goHome.predicted(now, remainingSec, remainDistM, speedModel.currentDayFactor)?.let { logger.log("GOHOME", it) }
+                    }
                     val marginSec = marginFor(remainingSec, approx = !locatedNow)
                     val uncertaintySec = EtaUncertainty.seconds(remainingSec,
                         primary.memoryDistanceShare, primary.fallbackDistanceShare, approx = !locatedNow)
@@ -1742,6 +1755,11 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         sampleLog.note("sim=1 ${SimState.LOG_LINE}")
         if (liveRideStartMs > 0L) prefs.excludedRideStartsMs = prefs.excludedRideStartsMs + liveRideStartMs
         discardWayPass()
+    }
+
+    /** Go Home over (navigation closed, another route, ride over): the real time against the prediction, if one was made. */
+    private fun endGoHome(why: String) {
+        goHome.end(System.currentTimeMillis(), etaState.value.remainingDistanceM, why)?.let { logger.log("GOHOME", it) }
     }
 
     /** Butta il passaggio in corso senza registrarlo: la posizione era sbagliata. */
