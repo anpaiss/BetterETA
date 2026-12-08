@@ -3,6 +3,7 @@ package com.anpaiss.bettereta
 import android.content.Context
 import androidx.core.content.pm.PackageInfoCompat
 import com.anpaiss.karooswitches.Switches
+import com.anpaiss.karooswitches.popupturn.PopupTurn
 import com.anpaiss.karooswitches.SwitchesDataType
 import io.hammerhead.karooext.KarooSystemService
 import io.hammerhead.karooext.extension.KarooExtension
@@ -43,6 +44,8 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
     private lateinit var surfaceClassifier: SurfaceClassifier
     private lateinit var prefs: Prefs
     private lateinit var mtaPopup: MtaPopupController
+    /** Turn back, home after dusk, margin lost: over the whole screen but the radar bar (Andrea, 8/12/2026). */
+    private lateinit var alertPopup: AlertPopup
     private lateinit var planPopup: PlanPopupController
 
     internal val etaState = MutableStateFlow(EtaState())
@@ -242,6 +245,10 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
 
     companion object {
         @Volatile private var crashHandlerSet = false
+        /** The big warnings: red for now, amber for soon (white text on both above 4.5:1). */
+        private const val ALERT_RED = 0xFFC62828.toInt()
+        private const val ALERT_AMBER = 0xFFB34700.toInt()
+        private const val ALERT_SHOW_MS = 20_000L
         /** How often [RouteTimes.live] is worked out again during a ride. */
         private const val ROUTE_TIMES_EVERY_MS = 20_000L
         /** Istanza viva del servizio, per la schermata dell'app (stesso processo). */
@@ -345,6 +352,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         simState = KarooSimState(applicationContext, extensionScope)
         simState.start()
         loadWayMemory()
+        alertPopup = AlertPopup(applicationContext, "bettereta.alert") { logger.log("ALERT", it) }
         mtaPopup = MtaPopupController(applicationContext, logger,
             onSet = { h, m -> mtaAskPendingSinceMs = 0L; setMta(h, m) },
             onDismiss = {
@@ -1232,6 +1240,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         instance = null
         mtaPopup.close()
         planPopup.close()
+        alertPopup.close()
         // The ticker stopped first: it must not move the pass or the model while they are saved (Gemini 13.A.5)
         runBlocking { withTimeoutOrNull(2_000L) { tickerJob?.cancelAndJoin() } }
         tickerJob = null
@@ -2333,7 +2342,14 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                 "Home $home, dusk $light"
         }
         logger.log("HOME ", "Avviso: $title: $detail")
-        karooSystem.dispatch(
+        // the same, big: a few short lines
+        val lines = when (alert) {
+            WayHomeAlertGate.Alert.TURN_SOON -> listOf("within ${(s.allowanceSec ?: 0L) / 60} min", "way back ${s.returnSec / 60} min", "light until $light")
+            WayHomeAlertGate.Alert.TURN_NOW -> listOf("way back ${s.returnSec / 60} min", "home $home", "light until $light")
+            WayHomeAlertGate.Alert.AFTER_DUSK -> listOf("home $home", "dusk $light")
+        }
+        val color = if (alert == WayHomeAlertGate.Alert.TURN_SOON) ALERT_AMBER else ALERT_RED
+        if (!alertPopup.show(title, lines, color, PopupTurn.PRIORITY_MTA, ALERT_SHOW_MS)) karooSystem.dispatch(
             InRideAlert(
                 id              = "better-eta-way-home-${alert.name.lowercase()}-${s.arrivalEpochMs / 60_000}",
                 icon            = R.drawable.ic_launcher_foreground,
@@ -2367,7 +2383,8 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
             val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
             val eta = fmt.format(Date(now + remainingSec * 1000L))
             logger.log("MTA  ", "Margine perso: ETA $eta vs MTA ${fmt.format(Date(mta))}")
-            karooSystem.dispatch(
+            if (!alertPopup.show(getString(R.string.mta_alert_title), listOf("ETA $eta", "MTA ${fmt.format(Date(mta))}"),
+                    ALERT_RED, PopupTurn.PRIORITY_MTA, ALERT_SHOW_MS)) karooSystem.dispatch(
                 InRideAlert(
                     id              = "better-eta-mta-$mta",
                     icon            = R.drawable.ic_launcher_foreground,

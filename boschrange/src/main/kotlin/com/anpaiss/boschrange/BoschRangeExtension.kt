@@ -65,6 +65,8 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
     private lateinit var history: RideHistory
     private lateinit var sampleLog: SampleLog
     private lateinit var popup: BatteryPopupController
+    /** The low-battery warning over the whole screen but the radar bar (Andrea, 8/12/2026). */
+    private lateinit var alertPopup: AlertPopup
     private lateinit var surfaceClassifier: SurfaceClassifier
     private lateinit var energy: EnergyModel
     private val pipeline = SegmentPipeline()
@@ -190,6 +192,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         history = RideHistory(applicationContext)
         sampleLog = SampleLog(applicationContext)
         popup   = BatteryPopupController(applicationContext, logger, onShown = ::playPopupSound)
+        alertPopup = AlertPopup(applicationContext, "boschrange.alert") { logger.log("ALERT", it) }
         energy  = EnergyModel(prefs.riderKg)
         surfaceClassifier = SurfaceClassifier(applicationContext, logger, MapsforgeSurfaceSource(applicationContext, logger))
         simState = KarooSimState(applicationContext, scope)
@@ -893,9 +896,11 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         val pct = Math.round(f.arrivalPct).toInt()
         logger.log("ALERT", "Arrivo previsto $pct % sotto la soglia $threshold % a ${"%.1f".format(r.distanceKm)} km")
         runCatching {
-            karooSystem.dispatch(InRideAlert("bosch-range-low", R.drawable.ic_launcher,
-                getString(R.string.alert_low_title, pct), getString(R.string.alert_low_text, threshold), 10_000L,
-                R.color.alert_bg, R.color.alert_text))
+            if (!alertPopup.show(getString(R.string.alert_low_title, pct), listOf("below the $threshold % threshold", "on the current route"),
+                    0xFFC62828.toInt(), com.anpaiss.karooswitches.popupturn.PopupTurn.PRIORITY_BATTERY, 20_000L))
+                karooSystem.dispatch(InRideAlert("bosch-range-low", R.drawable.ic_launcher,
+                    getString(R.string.alert_low_title, pct), getString(R.string.alert_low_text, threshold), 10_000L,
+                    R.color.alert_bg, R.color.alert_text))
             playPopupSound()
         }.onFailure { logger.logError("ALERT", "Avviso sotto soglia fallito", it) }
     }
@@ -962,6 +967,7 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         tickerJob?.cancel()
         consumerIds.forEach { karooSystem.removeConsumer(it) }
         popup.hide()
+        alertPopup.close()
         saveCurrent()
         simState.stop()
         scope.cancel()

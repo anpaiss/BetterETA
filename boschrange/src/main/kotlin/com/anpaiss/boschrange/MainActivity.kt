@@ -132,6 +132,18 @@ class MainActivity : AppCompatActivity() {
         })
 
         root.addView(Button(this).apply {
+            text = "TEST WARNING (shows in 3 s)"
+            setOnClickListener {
+                if (!Settings.canDrawOverlays(this@MainActivity)) { refresh(); return@setOnClickListener }
+                val alert = AlertPopup(applicationContext, "boschrange.test") { }
+                window.decorView.postDelayed({
+                    alert.show(getString(R.string.alert_low_title, 12), listOf("below the 15 % threshold", "on the current route"),
+                        0xFFC62828.toInt(), com.anpaiss.karooswitches.popupturn.PopupTurn.PRIORITY_BATTERY, 10_000L)
+                }, 3_000L)
+            }
+        })
+
+        root.addView(Button(this).apply {
             text = "FIELD PREVIEW"
             setOnClickListener { startActivity(Intent(this@MainActivity, FieldPreviewActivity::class.java)) }
         })
