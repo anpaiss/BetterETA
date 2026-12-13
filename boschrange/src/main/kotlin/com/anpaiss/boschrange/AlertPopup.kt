@@ -23,7 +23,7 @@ import com.anpaiss.karooswitches.popupturn.PopupTurn
 class AlertPopup(private val context: Context, name: String, log: (String) -> Unit) {
 
     companion object {
-        /** The Karoo's radar bar on the left edge (cars behind) stays visible. */
+        /** The Karoo's radar bar on the left edge, or the right one where riders keep left (cars behind), stays visible: the side set on the Karoo cannot be read, both edges are kept free. */
         private const val RADAR_STRIP = 0.12f
     }
 
@@ -44,7 +44,7 @@ class AlertPopup(private val context: Context, name: String, log: (String) -> Un
     private fun showOnMain(title: String, lines: List<String>, color: Int, showMs: Long, onShown: () -> Unit) {
         removeNow(done = false)   // an older one still there: this one has the turn already
         val width = context.resources.displayMetrics.widthPixels
-        val usable = width - (width * RADAR_STRIP).toInt()
+        val usable = width - 2 * (width * RADAR_STRIP).toInt()
         fun text(s: String, sp: Float, bold: Boolean) = TextView(context).apply {
             text = s
             textSize = sp
@@ -87,7 +87,7 @@ class AlertPopup(private val context: Context, name: String, log: (String) -> Un
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.OPAQUE,
-        ).apply { gravity = Gravity.END }
+        ).apply { gravity = Gravity.CENTER_HORIZONTAL }
         runCatching { wm.addView(root, params) }.onSuccess {
             current = root
             main.postDelayed({ if (current === root) removeNow() }, showMs)

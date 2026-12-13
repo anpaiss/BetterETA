@@ -57,7 +57,7 @@ class BatteryPopupController(
 
     companion object {
         const val AUTO_DISMISS_MS = 45_000L
-        /** Share of the screen width kept free on the left for the Karoo's radar bar. */
+        /** Share of the screen width kept free on each edge for the Karoo's radar bar (left, or right where riders keep left). */
         private const val RADAR_STRIP = 0.12f
     }
 
@@ -249,16 +249,16 @@ class BatteryPopupController(
             addView(buttons)
         }
 
-        // The Karoo's radar bar on the left edge (cars behind) stays visible (Andrea, 8/12/2026).
+        // The Karoo's radar bar on the left edge, or the right one where riders keep left (cars behind), stays visible: the side set on the Karoo cannot be read, both edges are kept free (Andrea, 8/12/2026).
         val width = context.resources.displayMetrics.widthPixels
         val params = WindowManager.LayoutParams(
-            width - (width * RADAR_STRIP).toInt(),
+            width - 2 * (width * RADAR_STRIP).toInt(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.END
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             x = 0
             y = dp(40f).toInt()
         }
