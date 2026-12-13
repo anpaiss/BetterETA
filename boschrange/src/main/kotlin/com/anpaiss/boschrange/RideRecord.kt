@@ -278,6 +278,17 @@ class RideRecord(
             return i
         }
 
+        /**
+         * A saved ride written again through [RideRecord], so the values computed from others (wh_real,
+         * valid_for_regression...) follow a start % corrected by hand: the 8/12 ride, saved 36 → 36 and set to
+         * 100 → 36 afterwards, kept "wh_real": 0 in the file (Andrea, 13/12/2026). As it is when the round trip
+         * would lose a field.
+         */
+        fun refreshed(o: JSONObject): JSONObject = runCatching {
+            val n = fromJson(o).toJson()
+            if (o.keys().asSequence().all { n.has(it) }) n else o
+        }.getOrDefault(o)
+
         fun fromJson(o: JSONObject): RideRecord {
             val r = RideRecord(o.getLong("start_ms"), o.getDouble("capacity_wh"), o.getDouble("s_used"))
             r.endMs = o.optLong("end_ms", 0L)

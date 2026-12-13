@@ -165,4 +165,16 @@ class RideRecordTest {
         back.tick(2.78, 5.0, Surface.GRAVEL, 5.0, model, 5.0)
         assertEquals((15.0 * 100 + 5.0) / 101, back.temperatureC!!, 1e-6)
     }
+
+    @Test fun `a start corrected by hand gets its real Wh again when the history is written (8-12-2026)`() {
+        val r = RideRecord(1L, 1000.0, 1.25)
+        r.startPct = 36; r.startAssumed = false; r.arrivalPct = 36
+        val saved = r.toJson()
+        assertEquals(0.0, saved.getDouble("wh_real"), 0.0)
+        saved.put("start_pct", 100)   // corrected in the file, wh_real left at 0
+        assertEquals(640.0, RideRecord.refreshed(saved).getDouble("wh_real"), 0.01)
+        // a field RideRecord does not know: the record is kept as it is
+        saved.put("from_the_future", 1)
+        assertEquals(0.0, RideRecord.refreshed(saved).getDouble("wh_real"), 0.0)
+    }
 }

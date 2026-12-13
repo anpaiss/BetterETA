@@ -49,6 +49,7 @@ class RideHistory(context: Context) {
         val arr = runCatching { loadArray() }.getOrElse {
             historyFile.renameTo(File(dir, historyFile.name + ".broken-" + System.currentTimeMillis())); JSONArray()
         }
+        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { arr.put(i, RideRecord.refreshed(it)) }
         arr.put(r.toJson())
         // The .bak only from a history that reads
         if (historyFile.isFile && runCatching { JSONArray(historyFile.readText()) }.isSuccess)
