@@ -29,11 +29,27 @@
         graphical="true"
         icon="@drawable/ic_launcher_foreground" />
 
-    <!-- Distance to the farthest point from the start (out-and-back turnaround) -->
+    <!-- Mandatory time of arrival and the margin against it -->
     <DataType
-        typeId="eta-farthest"
-        displayName="@string/eta_farthest_name"
-        description="@string/eta_farthest_desc"
+        typeId="eta-margin"
+        displayName="@string/eta_margin_name"
+        description="@string/eta_margin_desc"
+        graphical="true"
+        icon="@drawable/ic_launcher_foreground" />
+
+    <!-- Pace vs plan: riding time against the first estimate of the ride -->
+    <DataType
+        typeId="eta-pace"
+        displayName="@string/eta_pace_name"
+        description="@string/eta_pace_desc"
+        graphical="true"
+        icon="@drawable/ic_launcher_foreground" />
+
+    <!-- Arrival time at the next POI placed on the route (meeting point) -->
+    <DataType
+        typeId="eta-next-poi"
+        displayName="@string/eta_next_poi_name"
+        description="@string/eta_next_poi_desc"
         graphical="true"
         icon="@drawable/ic_launcher_foreground" />
 
@@ -53,14 +69,6 @@
         graphical="true"
         icon="@drawable/ic_launcher_foreground" />
 
-    <!-- Arrival time at the next POI placed on the route (meeting point) -->
-    <DataType
-        typeId="eta-next-poi"
-        displayName="@string/eta_next_poi_name"
-        description="@string/eta_next_poi_desc"
-        graphical="true"
-        icon="@drawable/ic_launcher_foreground" />
-
     <DataType
         typeId="eta-top-at"
         displayName="@string/eta_top_at_name"
@@ -75,19 +83,11 @@
         graphical="true"
         icon="@drawable/ic_launcher_foreground" />
 
-    <!-- Mandatory time of arrival and the margin against it -->
+    <!-- Distance to the farthest point from the start (out-and-back turnaround) -->
     <DataType
-        typeId="eta-margin"
-        displayName="@string/eta_margin_name"
-        description="@string/eta_margin_desc"
-        graphical="true"
-        icon="@drawable/ic_launcher_foreground" />
-
-    <!-- Pace vs plan: riding time against the first estimate of the ride -->
-    <DataType
-        typeId="eta-pace"
-        displayName="@string/eta_pace_name"
-        description="@string/eta_pace_desc"
+        typeId="eta-farthest"
+        displayName="@string/eta_farthest_name"
+        description="@string/eta_farthest_desc"
         graphical="true"
         icon="@drawable/ic_launcher_foreground" />
 

@@ -14,6 +14,10 @@
 
 An arrival time for the Hammerhead Karoo that learns how **you** ride. Instead of dividing the distance left by an average speed, BetterETA looks at every stretch of the route still ahead, asks "how fast do I usually ride a climb like this, on a surface like this?" and adds up the answers. It learns from the rides already stored on your Karoo, keeps learning on every ride, and adapts to the shape you are in today.
 
+## What's new in the next version (not released yet)
+
+- **Fields in groups.** In the Karoo's field list the fields now start with their group and come in that order: *Arrival · ETA*, *Arrival · Time To Go*, *Climb · At The Top*, *Way Home · Minutes Left*. Pages already set up keep their fields.
+
 ## What's new in 1.3
 
 **After updating, open BetterETA on the Karoo and turn on "Use my location".** BetterETA now asks before using your position, and it starts switched off, also for those who update. Until you turn it on, the fields show "Location off". What it learned so far is kept.
@@ -94,21 +98,21 @@ BetterETA was closer on every one of those rides. On a route ridden before, the 
 
 ## Data fields
 
-Twelve fields can be added to any ride page from the Karoo profile editor:
+Twelve fields can be added to any ride page from the Karoo profile editor. In its field list they come in groups, the group first in the name:
 
 | Field | Shows |
 |---|---|
-| **BetterETA Dashboard** | A whole page: the arrival time, and the time to go with its uncertainty. Once a mandatory arrival time is set, the arrival row also shows it with the margin, and the page takes the colour of the margin |
-| **ETA (Better)** | The arrival time only |
-| **Time Remaining (Better)** | The time to go only, with the uncertainty in the label |
-| **Pace vs Plan** | Riding time against the first estimate of the ride: `+4m` in red means you are arriving four minutes later than planned, `-4m` in green four minutes earlier |
-| **Arrival Margin (MTA)** | The mandatory arrival time and the minutes of slack against it: `+12m` AHEAD in green, `-5m` LATE in red |
-| **Distance to Farthest Point** | Distance left to where you turn for home: the point farthest from the start on an out-and-back, the top on a loop up a hill |
-| **ETA at Next Point** | The arrival time at the next POI you placed on the route when planning it (a meeting point, a hut, a fountain), predicted with the same model as the finish. Once you pass it, the field moves on to the following POI; `no POI` if the route has none ahead |
-| **ETA at the Top** | The time of day you will be at the top of the climb you are on, or of the next one, with the same model as the finish; `no climb` when no top is left ahead |
-| **Time to Top** | How long it takes to get to that top |
+| **Dashboard** | A whole page: the arrival time, and the time to go with its uncertainty. Once a mandatory arrival time is set, the arrival row also shows it with the margin, and the page takes the colour of the margin |
+| **Arrival · ETA** | The arrival time only |
+| **Arrival · Time To Go** | The time to go only, with the uncertainty in the label |
+| **Arrival · Pace vs Plan** | Riding time against the first estimate of the ride: `+4m` in red means you are arriving four minutes later than planned, `-4m` in green four minutes earlier |
+| **Arrival · Margin (MTA)** | The mandatory arrival time and the minutes of slack against it: `+12m` AHEAD in green, `-5m` LATE in red |
+| **Route · To Far Point** | Distance left to where you turn for home: the point farthest from the start on an out-and-back, the top on a loop up a hill |
+| **Arrival · Next Point** | The arrival time at the next POI you placed on the route when planning it (a meeting point, a hut, a fountain), predicted with the same model as the finish. Once you pass it, the field moves on to the following POI; `no POI` if the route has none ahead |
+| **Climb · At The Top** | The time of day you will be at the top of the climb you are on, or of the next one, with the same model as the finish; `no climb` when no top is left ahead |
+| **Climb · Time To Top** | How long it takes to get to that top |
 | **Way Home** | How much longer you can keep going before the ride back, retraced along your own track, lands after dusk: the minutes left to turn around, with the arrival home if you turned now. Works without a route, see below |
-| **Way Home: minutes left** | The same minutes alone, in a larger number (on the way back, the minutes to spare). Other extensions can read it, BigFields for one |
+| **Way Home · Minutes Left** | The same minutes alone, in a larger number (on the way back, the minutes to spare). Other extensions can read it, BigFields for one |
 | **Switches** | The mandatory arrival time; a tap opens the Switches popup, see below |
 
 <table>
@@ -138,7 +142,7 @@ Five looks are available in the app, from the plain Karoo style to coloured tile
 
 For the rides without a plan: out along a valley, up a trail you do not know, with the only certainty that the way back is the way you came. The **Way Home** field keeps the track you have ridden and, every 30 seconds, asks the speed model how long it would take to ride it backwards to the start, with the climbs turned into descents and the surfaces as they are. Against the daylight limit the Karoo publishes (civil dusk by default, sunset if you prefer, minus a margin of your choice, 20 minutes by default), it then says how much longer you can keep going out: every minute of outbound riding costs itself plus the extra way back it adds, and that growth is measured on the last ten minutes rather than assumed, so a slow climb that will be a fast descent is not charged twice.
 
-- Outbound the big number is the minutes of further riding the limit allows; the label gives the arrival home if you turned now and the time by which to turn. The **Way Home: minutes left** field shows that number alone, larger, for a small cell or for a glance.
+- Outbound the big number is the minutes of further riding the limit allows; the label gives the arrival home if you turned now and the time by which to turn. The **Way Home · Minutes Left** field shows that number alone, larger, for a small cell or for a glance.
 - Fifteen minutes before the allowance runs out the Karoo shows "Turn back soon" with a beep, and "Turn back now" when it hits zero. If the ride home as estimated already lands after dusk, "Home after dusk" says so. Each alert fires once and comes back only after five minutes of regained slack. The alerts fill the screen in big letters (amber for soon, red for now), leaving the radar bar on the left visible; a tap closes them.
 - Once you ride back over your own track the field switches to BACK with the arrival home and the slack against the limit; a loop that closes on the track, or a return to the start from another direction, shortens the way home accordingly, and leaving the track again extends it from there. On a loop route that ends where you started, once the rest of the route is quicker than riding back the way you came, the way home is the rest of the route: the field switches to BACK and the turn-back alerts stay quiet.
 - Without a route the surface of the way home is unknown and the speed comes from the gradient alone; with a route loaded and the rider on it, surfaces and per-way memory are used as for the finish. Without the sun times the big number is simply the time of the way back.
@@ -168,7 +172,7 @@ Some rides have a deadline: the last cable car, dinner, the train home. When a r
   </tr>
 </table>
 
-From then on the margin against that time is on the dashboard and in the Arrival Margin field, recomputed every second, stops included. The first time the margin turns negative a full-screen red alert shows the ETA against the time (the radar bar stays visible); it is silenced while the estimate is approximate, off route or rejoining, unless you are more than ten minutes late.
+From then on the margin against that time is on the dashboard and in the Arrival · Margin (MTA) field, recomputed every second, stops included. The first time the margin turns negative a full-screen red alert shows the ETA against the time (the radar bar stays visible); it is silenced while the estimate is approximate, off route or rejoining, unless you are more than ten minutes late.
 
 To move the time during the ride, say after a long stop, tap the **Switches** field: the popup has the time with −15 / −5 / +5 / +15 buttons, and an ON / OFF switch. OFF clears the time, silences the alert and skips the popup on the next rides until you switch it back on. The same popup carries the switches of the other extensions by the same author that are installed, such as Auto Loop or the water alerts of PoiAhead, so one field is enough for all of them.
 
@@ -180,7 +184,7 @@ To move the time during the ride, say after a long stop, tap the **Switches** fi
 4. Grant the two permissions from the app page:
    - **Allow reading offline maps**, the storage permission. BetterETA needs it to read the Karoo's maps for the surface and the recorded rides for the first learning. Granting it restarts the extension, and the import of your past rides starts by itself about twenty seconds later; the app page shows how many rides it found.
    - **Allow popup**, the "draw over other apps" permission, for the mandatory arrival time popup and the Switches popup. Without it no popup is shown and the fields still work.
-5. In the Karoo profile editor, add the fields you want to a ride page: the **BetterETA Dashboard** alone on a page, or the single fields next to native ones.
+5. In the Karoo profile editor, add the fields you want to a ride page: the **Dashboard** alone on a page, or the single fields next to native ones.
 
 ![The BetterETA app: field style and the two permissions](docs/app-home.png)
 
