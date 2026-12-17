@@ -185,8 +185,14 @@ class BoschRangeExtension : KarooExtension("bosch-range", BuildConfig.VERSION_NA
         DebugFieldDataType(extension, state = debugState, visibleDataTypeIds = visibleDataTypeIds),
     ) }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        com.anpaiss.karoopanels.PanelNight.set(newConfig)
+    }
+
     override fun onCreate() {
         super.onCreate()
+        com.anpaiss.karoopanels.PanelNight.set(resources.configuration)   // the panels follow the Karoo's day and night
         logger  = BoschRangeLogger(applicationContext)
         prefs   = Prefs(applicationContext)
         history = RideHistory(applicationContext)

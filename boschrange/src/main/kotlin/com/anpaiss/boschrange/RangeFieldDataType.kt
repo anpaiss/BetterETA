@@ -20,6 +20,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import com.anpaiss.karoopanels.PanelNight
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -85,13 +87,25 @@ class RangeFieldDataType(
         val widthDp = config.viewSize.first / density - 16f
         val heightDp = config.viewSize.second / density
         val tap = if (config.preview) null else BatteryTapReceiver.pendingIntent(context)
+        val styles = Prefs(context).styleFlow()   // live: a new choice in the app redraws
         scope.launch {
             emitter.onNext(UpdateGraphicConfig(showHeader = false))
-            state.map { render(it, narrow = widthDp < NARROW_BELOW_DP) }
+            // the data throttled alone: a new style or the night redraws at once
+            // only what the field shows goes through distinct; visibility after the style and the night:
+            // a hidden field never draws (Antigravity, Stili 04)
+            combine(state.map { val face = render(it, narrow = widthDp < NARROW_BELOW_DP); face to panelData(it, face) }
+                .distinctUntilChanged()
+                .throttle(REDRAW_THROTTLE_MS), styles, PanelNight.of(context, config.preview)) { (face, pd), style, night ->
+                    Triple(face, pd, style to night) }
                 .distinctUntilChanged()
                 .whileVisible(visibleDataTypeIds, dataTypeId, config.preview)
-                .throttle(REDRAW_THROTTLE_MS)
-                .collect { face ->
+                .collect { (face, pd, look) ->
+                    val (style, night) = look
+                    if (style.isPanel) {
+                        emitter.updateView(RangePanel.field(context, config.viewSize.first, config.viewSize.second,
+                            style, night, pd, tap))
+                        return@collect
+                    }
                     val byHeight = heightDp * 0.40f
                     val byWidth = widthDp / (CHAR_EM * face.value.length.coerceAtLeast(3))
                     val valueSp = minOf(byHeight, byWidth).coerceIn(16f, 80f)
@@ -115,6 +129,17 @@ class RangeFieldDataType(
                 }
         }
         emitter.setCancellable { scope.cancel() }
+    }
+
+    /** The same face as a panel: the battery bar on the compact field, the margin's state as the edge. */
+    private fun panelData(s: DebugState, face: Face): RangePanel.Data = when (kind) {
+        // no route: the battery now, said in the title (a half cell loses the "no route" beside)
+        Kind.COMPACT -> RangePanel.Data(if (s.arrivalPct == null && face.value != "OFF") "BATTERY NOW" else face.caption, face.value, "100 → 100 %",
+            if (face.sub.isEmpty() || s.arrivalPct == null) emptyList() else listOf("" to face.sub),
+            level = if (!s.enabled && !s.rideOpen) null else RangePanel.level(s),
+            zone = if (face.tone == Tone.BAD) 5 else RangePanel.marginZone(s))   // as the page's arrival row
+        Kind.MARGIN -> RangePanel.Data(face.caption, face.value, "+100 %", listOf("" to face.sub), zone = RangePanel.marginZone(s))
+        Kind.EXTRA_CLIMB -> RangePanel.Data(face.caption, face.value, "+0000 m", listOf("" to face.sub), zone = RangePanel.marginZone(s))
     }
 
     private fun band(s: DebugState): String = "±%.0f".format(s.halfBandPct) +

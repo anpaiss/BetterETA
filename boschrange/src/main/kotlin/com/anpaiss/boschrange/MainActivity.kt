@@ -106,6 +106,16 @@ class MainActivity : AppCompatActivity() {
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
         })
+        root.addView(label("Fields style (the same in every extension of ours):"))
+        root.addView(Spinner(this).apply {
+            val styles = com.anpaiss.karoopanels.PanelStyle.entries
+            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, styles.map { it.label })
+            setSelection(styles.indexOf(prefs.style), false)
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { prefs.style = styles[position] }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        })
 
         tvOverlay = label("")
         root.addView(tvOverlay)

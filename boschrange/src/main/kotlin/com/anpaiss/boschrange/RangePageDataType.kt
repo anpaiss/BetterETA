@@ -78,13 +78,24 @@ class RangePageDataType(
         val rowBDp = rowsDp / (WEIGHT_A + 2f)
         val halfDp = (widthDp - 2f) / 2f
         val tap = if (config.preview) null else BatteryTapReceiver.pendingIntent(context)
+        val styles = Prefs(context).styleFlow()   // live: a new choice in the app redraws
         scope.launch {
             emitter.onNext(UpdateGraphicConfig(showHeader = false))
-            state.map { render(it) }
+            // the data throttled alone: a new style or the night redraws at once
+            // only what the page shows goes through distinct; visibility after the style and the night (Antigravity, Stili 04)
+            kotlinx.coroutines.flow.combine(state.map { render(it) to RangePanel.pageData(it) }
+                .distinctUntilChanged()
+                .throttle(REDRAW_THROTTLE_MS), styles, com.anpaiss.karoopanels.PanelNight.of(context, config.preview)) { (p, pd), style, night ->
+                    Triple(p, pd, style to night) }
                 .distinctUntilChanged()
                 .whileVisible(visibleDataTypeIds, dataTypeId, config.preview)
-                .throttle(REDRAW_THROTTLE_MS)
-                .collect { p ->
+                .collect { (p, pd, look) ->
+                    val (style, night) = look
+                    if (style.isPanel) {
+                        val (top, bottom) = pd
+                        emitter.updateView(RangePanel.page(context, config.viewSize.first, config.viewSize.second, style, night, top, bottom, tap))
+                        return@collect
+                    }
                     val views = RemoteViews(context.packageName, R.layout.view_range_page)
                     cell(views, R.id.cell_a, R.id.lbl_a, R.id.val_a, p.a, widthDp, rowADp)
                     cell(views, R.id.cell_b1, R.id.lbl_b1, R.id.val_b1, p.b1, halfDp, rowBDp)

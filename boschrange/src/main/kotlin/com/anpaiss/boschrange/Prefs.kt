@@ -2,11 +2,28 @@ package com.anpaiss.boschrange
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.anpaiss.karoopanels.PanelStyle
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 
 /** User settings. Same pattern as the other extensions. */
 class Prefs(ctx: Context) {
 
     val sp: SharedPreferences = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+
+    /** The fields' look, the same choice as in every extension of ours (Andrea 17/12/2026); Classic = the look before. */
+    var style: PanelStyle
+        get() = PanelStyle.of(sp.getString(KEY_STYLE, null))
+        set(v) = sp.edit().putString(KEY_STYLE, v.name).apply()
+
+    /** The style now and at every change, for the fields to redraw at once. */
+    fun styleFlow(): Flow<PanelStyle> = callbackFlow {
+        val l = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == KEY_STYLE) trySend(style) }
+        sp.registerOnSharedPreferenceChangeListener(l)
+        send(style)
+        awaitClose { sp.unregisterOnSharedPreferenceChangeListener(l) }
+    }
 
     /** Master switch: off = no ride is opened, no popup, nothing recorded. */
     var enabled: Boolean
@@ -77,6 +94,7 @@ class Prefs(ctx: Context) {
         private const val KEY_TYRE_PAIRS = "tyre_pairs"
         private const val KEY_MOUNTED    = "tyre_mounted_pair"
         private const val KEY_ENABLED    = "enabled"
+        private const val KEY_STYLE      = "field_style"
         private const val KEY_POWER_MORE = "power_more_owned"
         private const val KEY_POWER_MORE_LAST = "power_more_last"
         private const val KEY_THRESHOLD  = "alert_threshold_pct"
