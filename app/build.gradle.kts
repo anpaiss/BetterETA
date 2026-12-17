@@ -118,7 +118,7 @@ kotlin {
 dependencies {
     implementation(project(":eta-core"))     // ride models shared with boschRange
     implementation(libs.hammerhead.karoo.ext)
-    implementation("com.github.anpaiss:karooswitches:0.5.2")   // campo Switches + MTA regolabile dal popup + un popup alla volta
+    implementation("com.github.anpaiss:karooswitches:0.5.3")   // campo Switches + MTA regolabile dal popup + un popup alla volta
     implementation("com.github.anpaiss:karoopanels:0.1.3")      // the panels shared by every extension of ours (Andrea 17/12/2026)
     implementation(libs.mapsforge.map.reader)   // fondo dalle mappe offline del Karoo (file Mapsforge)
     implementation(libs.androidx.core.ktx)
