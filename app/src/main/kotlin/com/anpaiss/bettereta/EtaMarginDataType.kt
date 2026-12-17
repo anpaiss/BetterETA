@@ -72,11 +72,15 @@ class EtaMarginDataType(
         val prefs = Prefs(context)
         scope.launch {
             emitter.onNext(UpdateGraphicConfig(showHeader = false))
-            combine(etaState.orSample(config.preview), prefs.styleFlow()) { state, style -> render(context, state, style) }
+            combine(etaState.orSample(config.preview).throttle(REDRAW_THROTTLE_MS) /* the data only: a new style or the night redraw at once (Antigravity, Stili 03) */, prefs.styleFlow(), EtaNight.of(context, config.preview)) { state, style, night ->
+                val view = render(context, state, style)
+                Triple(view, style, if (style.isPanel) EtaPanelData("MTA ${view.time} ${view.tag}".trim(), view.value, "+0h 00m",
+                    zone = EtaPanel.marginZone(state)) to night else null)   // the MTA in the title: a half cell has no room beside
+            }
                 .distinctUntilChanged()
                 .whileVisible(visibleDataTypeIds, dataTypeId, preview = config.preview)
-                .throttle(REDRAW_THROTTLE_MS)
-                .collect { view ->
+                .collect { (view, style, panel) ->
+                    if (panel != null) { emitter.updateView(EtaPanel.field(context, config, style, panel.second, panel.first)); return@collect }
                     val c = view.colors
                     if (StackedField.narrow(config)) {
                         // One caption line, "MTA 17:30 AHEAD", and the margin below in the colour of the state

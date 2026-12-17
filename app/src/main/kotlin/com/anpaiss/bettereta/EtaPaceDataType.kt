@@ -63,11 +63,15 @@ class EtaPaceDataType(
         val prefs = Prefs(context)
         scope.launch {
             emitter.onNext(UpdateGraphicConfig(showHeader = false))
-            combine(etaState.orSample(config.preview), prefs.styleFlow()) { state, style -> render(state, style) to style }
+            combine(etaState.orSample(config.preview).throttle(REDRAW_THROTTLE_MS) /* the data only: a new style or the night redraw at once (Antigravity, Stili 03) */, prefs.styleFlow(), EtaNight.of(context, config.preview)) { state, style, night ->
+                val view = render(state, style)
+                Triple(view, style, if (style.isPanel) EtaPanelData("PACE VS PLAN", view.text, "+00m",
+                    zone = EtaPanel.paceZone(state.deltaSeconds)) to night else null)
+            }
                 .distinctUntilChanged()
                 .whileVisible(visibleDataTypeIds, dataTypeId, preview = config.preview)
-                .throttle(REDRAW_THROTTLE_MS)
-                .collect { (view, style) ->
+                .collect { (view, style, panel) ->
+                    if (panel != null) { emitter.updateView(EtaPanel.field(context, config, style, panel.second, panel.first)); return@collect }
                     if (style == EtaStyle.KAROO) { emitter.updateView(NativeField.views(context, config, "PACE VS PLAN", view.text)); return@collect }
                     val c = view.colors
                     if (StackedField.narrow(config)) { emitter.updateView(StackedField.views(context, c, "PACE VS PLAN", view.text, c.delta)); return@collect }

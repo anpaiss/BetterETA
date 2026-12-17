@@ -67,13 +67,14 @@ class EtaRemainingDataType(
             emitter.onNext(UpdateGraphicConfig(showHeader = false))
 
             // Aggiorniamo la UI solo quando il testo visualizzato cambia effettivamente
-            combine(etaState.orSample(config.preview), prefs.styleFlow()) { state, style ->
-                Triple(formatRemaining(state), formatLabel(state), style)
+            combine(etaState.orSample(config.preview).throttle(REDRAW_THROTTLE_MS) /* the data only: a new style or the night redraw at once (Antigravity, Stili 03) */, prefs.styleFlow(), EtaNight.of(context, config.preview)) { state, style, night ->
+                val text = formatRemaining(state); val label = formatLabel(state)
+                Shown(text, label, style, if (style.isPanel) panel(context, state, text, label) to night else null)   // "1h 45m" fits the template
             }
                 .distinctUntilChanged()
                 .whileVisible(visibleDataTypeIds, dataTypeId, preview = config.preview)
-                .throttle(REDRAW_THROTTLE_MS)
-                .collect { (formattedText, label, style) ->
+                .collect { (formattedText, label, style, panel) ->
+                    if (panel != null) { emitter.updateView(EtaPanel.field(context, config, style, panel.second, panel.first)); return@collect }
                     if (style == EtaStyle.KAROO) { emitter.updateView(NativeField.views(context, config, label.replace('\n', ' '), formattedText)); return@collect }
                     val c = style.colorsFor(null)
                     if (StackedField.narrow(config)) { emitter.updateView(StackedField.views(context, c, label.replace('\n', ' '), formattedText)); return@collect }
@@ -94,6 +95,18 @@ class EtaRemainingDataType(
     }
 
     /** Con una stima valida la seconda riga della didascalia porta il "±" (EtaUncertainty). */
+    private data class Shown(val text: String, val label: String, val style: EtaStyle, val panel: Pair<EtaPanelData, Boolean>?)
+
+    /** The panel: time to go big, arrival and distance beside it, the route done. */
+    private fun panel(context: Context, s: EtaState, text: String, label: String): EtaPanelData {
+        val est = s.hasRoute && s.remainingSeconds >= 0
+        val eta = if (est) android.text.format.DateFormat.getTimeFormat(context)
+            .format(java.util.Date(System.currentTimeMillis() + s.remainingSeconds * 1000L)) else null
+        return EtaPanelData(label, text, "0h 00m",
+            listOfNotNull(eta?.let { "ETA" to it }, s.remainingDistanceM.takeIf { est && it >= 0 }?.let { "DIST" to Units.km1(it) }),
+            EtaPanel.progress(s))
+    }
+
     private fun formatLabel(state: EtaState): String {
         val plan = state.status == "Plan"   // route aperta e giro non partito: stima dell'intera route
         return if (state.hasRoute && state.remainingSeconds >= 0 && state.uncertaintySeconds >= 0)

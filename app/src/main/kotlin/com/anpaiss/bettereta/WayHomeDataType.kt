@@ -95,14 +95,17 @@ class WayHomeDataType(
         val source: Flow<WayHomeState> = if (config.preview) flowOf(WayHomeState.sample()) else wayHomeState
         scope.launch {
             emitter.onNext(UpdateGraphicConfig(showHeader = false))
-            combine(source, prefs.styleFlow(), Units.flow) { state, style, _ ->
-                Triple(if (minutesLeft) MINUTES_LABEL else formatLabel(context, state),
-                    if (minutesLeft) leftSec(state)?.let { signedMinutes(it) } ?: "--" else formatValue(state), style)
+            combine(source.throttle(REDRAW_THROTTLE_MS) /* the data only: a new style or the night redraw at once (Antigravity, Stili 03) */, prefs.styleFlow(), Units.flow, EtaNight.of(context, config.preview)) { state, style, _, night ->
+                val label = if (minutesLeft) MINUTES_LABEL else formatLabel(context, state)
+                val value = if (minutesLeft) leftSec(state)?.let { signedMinutes(it) } ?: "--" else formatValue(state)
+                // late on the way home: the number in red, as the late arrival (Andrea 17/12/2026)
+                val zone = leftSec(state)?.let { if (it < 0) 5 else null }
+                Shown(label, value, style, if (style.isPanel) EtaPanelData(label, value, "-00m", zone = zone) to night else null)
             }
                 .distinctUntilChanged()
                 .whileVisible(visibleDataTypeIds, dataTypeId, preview = config.preview)
-                .throttle(REDRAW_THROTTLE_MS)
-                .collect { (label, value, style) ->
+                .collect { (label, value, style, panel) ->
+                    if (panel != null) { emitter.updateView(EtaPanel.field(context, config, style, panel.second, panel.first)); return@collect }
                     if (style == EtaStyle.KAROO) { emitter.updateView(NativeField.views(context, config, label, value)); return@collect }
                     val c = style.colorsFor(null)
                     if (StackedField.narrow(config)) { emitter.updateView(StackedField.views(context, c, label, value)); return@collect }
@@ -121,6 +124,8 @@ class WayHomeDataType(
             scope.cancel()
         }
     }
+
+    private data class Shown(val label: String, val value: String, val style: EtaStyle, val panel: Pair<EtaPanelData, Boolean>?)
 
     private fun time(context: Context, epochMs: Long): String = DateFormat.getTimeFormat(context).format(Date(epochMs))
 

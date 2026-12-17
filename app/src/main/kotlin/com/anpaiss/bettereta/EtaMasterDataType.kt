@@ -103,11 +103,28 @@ class EtaMasterDataType(
         val (cellW, cellH) = config.viewSize
         scope.launch {
             emitter.onNext(UpdateGraphicConfig(showHeader = false))
-            combine(etaState.orSample(config.preview), prefs.styleFlow()) { state, style -> render(context, state, style) }
+            combine(etaState.orSample(config.preview).throttle(REDRAW_THROTTLE_MS) /* the data only: a new style or the night redraw at once (Antigravity, Stili 03) */, prefs.styleFlow(), EtaNight.of(context, config.preview)) { state, style, night ->
+                val view = render(context, state, style)
+                // the panels: arrival over time to go; the margin's state on the arrival, the route done on the time to go
+                Triple(view, style, if (style.isPanel) Triple(
+                    EtaPanelData(view.etaLabel, view.eta, ETA_TEMPLATE, zone = EtaPanel.marginZone(state)),
+                    EtaPanelData(view.togoLabel, view.togo, TOGO_TEMPLATE,
+                        listOfNotNull(state.remainingDistanceM.takeIf { state.hasRoute && state.remainingSeconds >= 0 && it >= 0 }
+                            ?.let { "DIST" to Units.km1(it) }), EtaPanel.progress(state)),
+                    night) else null)
+            }
                 .distinctUntilChanged()
                 .whileVisible(visibleDataTypeIds, dataTypeId, preview = config.preview)
-                .throttle(REDRAW_THROTTLE_MS)
-                .collect { view ->
+                .collect { (view, style, panel) ->
+                    if (panel != null) {
+                        val (top, bottom, night) = panel
+                        try {
+                            emitter.updateView(EtaPanel.page(context, config, style, night, top, bottom, view.band))
+                        } catch (e: Exception) {
+                            BetterEtaLogger.shared?.logError("VIEW ", "Disegno della dashboard fallito", e)
+                        }
+                        return@collect
+                    }
                     // Area del numero di ogni riga e cifre alte uguali nelle due righe
                     val rowH = (cellH - (if (view.band) bandPx else 0) - gap) / 2
                     val w = cellW - 2 * padH

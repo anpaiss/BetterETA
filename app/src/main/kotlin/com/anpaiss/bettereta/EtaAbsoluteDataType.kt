@@ -69,13 +69,14 @@ class EtaAbsoluteDataType(
             emitter.onNext(UpdateGraphicConfig(showHeader = false))
 
             // Aggiorniamo la UI solo quando il testo visualizzato cambia effettivamente (es. cambio minuto)
-            combine(etaState.orSample(config.preview), prefs.styleFlow()) { state, style ->
-                formatEta(context, state) to style
+            combine(etaState.orSample(config.preview).throttle(REDRAW_THROTTLE_MS) /* the data only: a new style or the night redraw at once (Antigravity, Stili 03) */, prefs.styleFlow(), EtaNight.of(context, config.preview)) { state, style, night ->
+                val text = formatEta(context, state)
+                Triple(text, style, if (style.isPanel) panel(state, text) to night else null)
             }
                 .distinctUntilChanged()
                 .whileVisible(visibleDataTypeIds, dataTypeId, preview = config.preview)
-                .throttle(REDRAW_THROTTLE_MS)
-                .collect { (formattedText, style) ->
+                .collect { (formattedText, style, panel) ->
+                    if (panel != null) { emitter.updateView(EtaPanel.field(context, config, style, panel.second, panel.first)); return@collect }
                     if (style == EtaStyle.KAROO) { emitter.updateView(NativeField.views(context, config, "ETA", formattedText)); return@collect }
                     val c = style.colorsFor(null)
                     if (StackedField.narrow(config)) { emitter.updateView(StackedField.views(context, c, "ETA", formattedText)); return@collect }
@@ -92,6 +93,15 @@ class EtaAbsoluteDataType(
             BetterEtaLogger.shared?.log("VIEW ", "stop $dataTypeId")
             scope.cancel()
         }
+    }
+
+    /** The panel: arrival big, time and distance to go beside it, the route done (Andrea 17/12/2026). */
+    private fun panel(s: EtaState, text: String): EtaPanelData {
+        val est = s.hasRoute && s.remainingSeconds >= 0
+        return EtaPanelData("ETA", text, "00:00",
+            if (est) listOfNotNull("TO GO" to EtaPanel.hm(s.remainingSeconds),
+                s.remainingDistanceM.takeIf { it >= 0 }?.let { "DIST" to Units.km1(it) }) else emptyList(),
+            EtaPanel.progress(s))
     }
 
     private fun formatEta(context: Context, state: EtaState): String {

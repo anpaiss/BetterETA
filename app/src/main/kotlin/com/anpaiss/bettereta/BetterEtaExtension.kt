@@ -362,8 +362,14 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         )
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        EtaNight.set(newConfig)
+    }
+
     override fun onCreate() {
         super.onCreate()
+        EtaNight.set(resources.configuration)   // the panels follow the Karoo's day and night, live
         logger = BetterEtaLogger(applicationContext)
         BetterEtaLogger.shared = logger
         instance = this
@@ -1098,6 +1104,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                                 status             = "Rejoin",
                                 gpsStale           = gpsStale,
                                 remainingDistanceM = rejoinM + segs.sumOf { it.distanceM },
+                                routeDistanceM     = routeTotalDistM,   // the panels' progress (Background panel)
                                 mtaEpochMs         = mtaEpochMs,
                                 marginSeconds      = marginFor(totalSec, approx = true),
                                 estimateApprox     = true,
@@ -1144,6 +1151,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                             status                 = "Arrived",
                             gpsStale               = gpsStale,
                             remainingDistanceM     = 0.0,
+                            routeDistanceM     = routeTotalDistM,   // the panels' progress (Background panel)
                             remainingElevationM    = if (hasElevationData) 0.0 else -1.0,
                             farthestPointDistanceM = 0.0,
                             mtaEpochMs             = mtaEpochMs,
@@ -1230,6 +1238,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                         hasRoute               = true,
                         gpsStale               = gpsStale,
                         remainingDistanceM     = remainDistM,
+                        routeDistanceM     = routeTotalDistM,   // the panels' progress (Background panel)
                         remainingElevationM    = remainElevM,
                         status                 = if (remainingSec > 0) "OK" else "Calculating...",
                         deltaSeconds           = deltaSec,
@@ -2354,6 +2363,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
             hasRoute               = true,
             status                 = "Plan",
             remainingDistanceM     = p.distM,
+            routeDistanceM     = routeTotalDistM,   // the panels' progress (Background panel)
             remainingElevationM    = p.elevM,
             farthestPointDistanceM = pipeline.distanceToFarthestPointM(),
             estimateApprox         = true,

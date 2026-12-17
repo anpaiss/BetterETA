@@ -69,13 +69,14 @@ class EtaFarthestDataType(
         scope.launch {
             emitter.onNext(UpdateGraphicConfig(showHeader = false))
 
-            combine(etaState.orSample(config.preview), prefs.styleFlow(), Units.flow) { state, style, _ ->
-                formatDistance(state) to style
+            combine(etaState.orSample(config.preview).throttle(REDRAW_THROTTLE_MS) /* the data only: a new style or the night redraw at once (Antigravity, Stili 03) */, prefs.styleFlow(), Units.flow, EtaNight.of(context, config.preview)) { state, style, _, night ->
+                val text = formatDistance(state)
+                Triple(text, style, if (style.isPanel) EtaPanelData("TO FAR POINT", text, "000.0") to night else null)
             }
                 .distinctUntilChanged()
                 .whileVisible(visibleDataTypeIds, dataTypeId, preview = config.preview)
-                .throttle(REDRAW_THROTTLE_MS)
-                .collect { (formattedText, style) ->
+                .collect { (formattedText, style, panel) ->
+                    if (panel != null) { emitter.updateView(EtaPanel.field(context, config, style, panel.second, panel.first)); return@collect }
                     if (style == EtaStyle.KAROO) { emitter.updateView(NativeField.views(context, config, "TO FAR POINT", formattedText)); return@collect }
                     val c = style.colorsFor(null)
                     if (StackedField.narrow(config)) { emitter.updateView(StackedField.views(context, c, "TO FAR POINT", formattedText)); return@collect }

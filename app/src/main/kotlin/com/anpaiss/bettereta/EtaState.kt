@@ -56,6 +56,8 @@ data class EtaState(
     val nextPoiDistanceM: Double = -1.0,
     val topSeconds: Long = -1L,
     val topDistanceM: Double = -1.0,
+    /** The whole route's length (-1 unknown, as for a free destination): the panels' progress done/route. */
+    val routeDistanceM: Double = -1.0,
 ) {
     companion object {
         /**
@@ -82,6 +84,7 @@ data class EtaState(
                 nextPoiDistanceM = 5_100.0,
                 topSeconds = 24 * 60L,
                 topDistanceM = 3_700.0,
+                routeDistanceM = 38_000.0,
             )
         }
     }

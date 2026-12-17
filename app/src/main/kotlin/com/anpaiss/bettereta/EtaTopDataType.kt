@@ -71,13 +71,15 @@ class EtaTopDataType(
         val prefs = Prefs(context)
         scope.launch {
             emitter.onNext(UpdateGraphicConfig(showHeader = false))
-            combine(etaState.orSample(config.preview), prefs.styleFlow()) { state, style ->
-                Triple(label(state), value(context, state), style)
+            combine(etaState.orSample(config.preview).throttle(REDRAW_THROTTLE_MS) /* the data only: a new style or the night redraw at once (Antigravity, Stili 03) */, prefs.styleFlow(), EtaNight.of(context, config.preview)) { state, style, night ->
+                val label = label(state); val value = value(context, state)
+                Shown(label, value, style, if (style.isPanel) EtaPanelData(label, value, "00:00",
+                    listOfNotNull(state.topDistanceM.takeIf { it >= 0 }?.let { "DIST" to Units.km1(it) })) to night else null)
             }
                 .distinctUntilChanged()
                 .whileVisible(visibleDataTypeIds, dataTypeId, preview = config.preview)
-                .throttle(REDRAW_THROTTLE_MS)
-                .collect { (label, value, style) ->
+                .collect { (label, value, style, panel) ->
+                    if (panel != null) { emitter.updateView(EtaPanel.field(context, config, style, panel.second, panel.first)); return@collect }
                     if (style == EtaStyle.KAROO) { emitter.updateView(NativeField.views(context, config, label, value)); return@collect }
                     val c = style.colorsFor(null)
                     if (StackedField.narrow(config)) { emitter.updateView(StackedField.views(context, c, label, value)); return@collect }
@@ -96,6 +98,8 @@ class EtaTopDataType(
             scope.cancel()
         }
     }
+
+    private data class Shown(val label: String, val value: String, val style: EtaStyle, val panel: Pair<EtaPanelData, Boolean>?)
 
     private fun label(state: EtaState) = if (state.status == "Plan") "PLAN\n${mode.title}" else mode.title
 

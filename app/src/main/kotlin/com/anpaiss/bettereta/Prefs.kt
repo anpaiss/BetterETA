@@ -26,13 +26,12 @@ class Prefs(ctx: Context) {
         get() = consentSp.getLong(KEY_LOCATION_CONSENT_AT, 0L)
         set(v) = consentSp.edit().putLong(KEY_LOCATION_CONSENT_AT, v).apply()
 
-    // Default INK: è lo stile più vicino al look storico dei campi (valori
-    // arancio su fondo scuro), quindi l'update non cambia l'aspetto a chi
-    // non sceglie nulla.
+    // Default PANEL (17/12/2026; before INK): the look shared by all our extensions.
     var tileStyle: EtaStyle
         get() {
-            val raw = sp.getString(KEY_TILE_STYLE, null) ?: return EtaStyle.INK
-            return runCatching { EtaStyle.valueOf(raw) }.getOrDefault(EtaStyle.INK)
+            // Panels for whoever never chose a style; a saved style stays (Andrea 17/12/2026)
+            val raw = sp.getString(KEY_TILE_STYLE, null) ?: return EtaStyle.PANEL
+            return runCatching { EtaStyle.valueOf(raw) }.getOrDefault(EtaStyle.PANEL)
         }
         set(v) = sp.edit().putString(KEY_TILE_STYLE, v.name).apply()
 

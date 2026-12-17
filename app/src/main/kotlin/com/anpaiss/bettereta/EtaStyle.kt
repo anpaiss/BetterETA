@@ -24,6 +24,10 @@ data class FieldColors(
  * bianco su nero.
  */
 enum class EtaStyle(val label: String) {
+    /** The panels shared by every extension of ours (karoopanels; Andrea 17/12/2026, "stili COERENTI"). */
+    PANEL(com.anpaiss.karoopanels.PanelTheme.PANELS),
+    /** Panels with the route done as a light grey background instead of the bar. */
+    PANEL_FILL(com.anpaiss.karoopanels.PanelTheme.BACKGROUND_PANEL),
     VIVID("Vivid"),
     OUTLINE("Outline"),
     PASTEL("Pastel"),
@@ -31,8 +35,13 @@ enum class EtaStyle(val label: String) {
     KAROO("Karoo native-like"),
     ;
 
-    /** Colori del campo; [pace] null = campo singolo senza stato (ETA, REM, TO FAR POINT). */
+    /** Drawn by EtaPanel (karoopanels), day or night as the Karoo. */
+    val isPanel: Boolean get() = this == PANEL || this == PANEL_FILL
+
+    /** Colori del campo; i pannelli li usano solo dove resta il disegno classico (stretto): come KAROO. */
     fun colorsFor(pace: Pace?): FieldColors = when (this) {
+        PANEL, PANEL_FILL -> KAROO.colorsFor(pace)
+
         VIVID -> when (pace) {
             Pace.EARLY   -> solid(0xFF4CAF50.toInt(), BLACK)  // 7.6:1
             Pace.LATE    -> solid(0xFFD32F2F.toInt(), WHITE)  // 5.0:1
@@ -74,7 +83,7 @@ enum class EtaStyle(val label: String) {
      * si sa. KAROO resta monocromo: cella bianca, testo nero.
      */
     fun marginCell(pace: Pace): Pair<Int, Int> = when (this) {
-        KAROO  -> WHITE to BLACK
+        KAROO, PANEL, PANEL_FILL -> WHITE to BLACK
         PASTEL -> colorsFor(pace).let { (it.bgColor ?: BLACK) to it.value }
         VIVID  -> when (pace) {
             Pace.EARLY -> 0xFF4CAF50.toInt() to BLACK

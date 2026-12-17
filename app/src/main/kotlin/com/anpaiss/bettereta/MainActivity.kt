@@ -12,6 +12,7 @@ import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.Switch
@@ -264,6 +265,7 @@ class MainActivity : AppCompatActivity() {
         container.removeAllViews()
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
+        if (style.isPanel) { container.addView(panelPreview(style)); return }
 
         fun tile(c: FieldColors, caption: String, big: String, bigColor: Int) =
             LinearLayout(this).apply {
@@ -297,6 +299,33 @@ class MainActivity : AppCompatActivity() {
             row.addView(tile(c, caption, txt, c.delta), lp)
         }
         container.addView(row)
+    }
+
+    /**
+     * The panels' preview: the ETA field as on the Karoo (478x200 px, the sample ride: arrival, time and distance
+     * to go, the route done), drawn by the same code and scaled to the screen.
+     */
+    private fun panelPreview(style: EtaStyle): View {
+        val w = 478; val h = 200
+        val s = EtaState.sample()
+        val eta = android.text.format.DateFormat.getTimeFormat(this)
+            .format(java.util.Date(System.currentTimeMillis() + s.remainingSeconds * 1000L))
+        val data = EtaPanelData("ETA", eta, "00:00", listOf("TO GO" to EtaPanel.hm(s.remainingSeconds), "DIST" to Units.km1(s.remainingDistanceM)),
+            EtaPanel.progress(s))
+        val night = com.anpaiss.karoopanels.PanelTheme.isNight(resources.configuration)
+        val host = FrameLayout(this)
+        val page = FrameLayout(this)
+        // the application's context: AppCompat would turn the ImageView into one RemoteViews refuse
+        page.addView(EtaPanel.field(applicationContext, w, h, style, night, data).apply(applicationContext, page),
+            FrameLayout.LayoutParams(w, h))
+        host.addView(page, FrameLayout.LayoutParams(w, h))
+        host.post {
+            if (host.width <= 0) return@post
+            val scale = host.width.toFloat() / w
+            host.layoutParams = host.layoutParams.apply { height = (h * scale).toInt() }
+            page.pivotX = 0f; page.pivotY = 0f; page.scaleX = scale; page.scaleY = scale
+        }
+        return host
     }
 
     // onResume così i dati si aggiornano riaprendo la schermata dopo un'uscita.
