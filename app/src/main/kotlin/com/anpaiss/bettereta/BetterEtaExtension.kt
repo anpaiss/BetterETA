@@ -365,11 +365,13 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         EtaNight.set(newConfig)
+        com.anpaiss.karoopanels.PanelNight.set(newConfig)   // the Switches field
     }
 
     override fun onCreate() {
         super.onCreate()
         EtaNight.set(resources.configuration)   // the panels follow the Karoo's day and night, live
+        com.anpaiss.karoopanels.PanelNight.set(resources.configuration)   // the Switches field
         logger = BetterEtaLogger(applicationContext)
         BetterEtaLogger.shared = logger
         instance = this
