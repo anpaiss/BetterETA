@@ -217,6 +217,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
     private lateinit var simState: KarooSimState
     private val simGuard = SimRideGuard()
     @Volatile private var rideProfileId: String? = null
+    @Volatile private var rideProfileIndoor = false   // indoor: no GPS, nothing to learn
 
     // Giro libero (registrazione senza route): il modello impara lo stesso, con la
     // guardia GPS (spostamento netto plausibile nell'ultimo minuto) al posto di
@@ -821,8 +822,11 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
             consumerIds += karooSystem.addConsumer { event: ActiveRideProfile ->
                 val p = event.profile
                 if (p.id != rideProfileId) logger.log("SYS  ", "Profilo: ${p.name} (id ${p.id}, tipo ${p.defaultActivityType}, indoor ${p.indoor})" +
-                    if (p.id in prefs.noLearnProfiles) " — non si impara" else "")
+                    if (p.indoor || p.id in prefs.noLearnProfiles) " — non si impara" else "")
                 rideProfileId = p.id
+                rideProfileIndoor = p.indoor
+                val indoor = prefs.indoorProfiles
+                if (p.indoor != (p.id in indoor)) prefs.indoorProfiles = if (p.indoor) indoor + p.id else indoor - p.id
                 if (prefs.seenProfiles[p.id] != p.name) prefs.seenProfiles = prefs.seenProfiles + (p.id to p.name)
             }
 
@@ -845,7 +849,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                         // Without consent nothing is learned live: the FIT import may still learn this ride later
                         liveRideStartMs = if (prefs.locationConsent) System.currentTimeMillis() else 0L
                         val simActive = simState.active()
-                        val noLearn = rideProfileId in prefs.noLearnProfiles
+                        val noLearn = rideProfileIndoor || rideProfileId in prefs.noLearnProfiles
                         if (simGuard.newRide(simActive || noLearn)) {
                             // niente foto per "non contarlo": resta quella dell'ultimo giro vero
                             if (simActive) onSimRide() else onNoLearnRide()

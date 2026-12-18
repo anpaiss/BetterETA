@@ -106,6 +106,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString(KEY_NO_LEARN_PROFILES, null).orEmpty().split(RS).filter { it.isNotEmpty() }.toSet()
         set(v) = sp.edit().putString(KEY_NO_LEARN_PROFILES, v.joinToString(RS)).apply()
 
+    /** Ids of the indoor ride profiles seen: never learned from (no GPS), shown greyed in the list. */
+    var indoorProfiles: Set<String>
+        get() = sp.getString(KEY_INDOOR_PROFILES, null).orEmpty().split(RS).filter { it.isNotEmpty() }.toSet()
+        set(v) = sp.edit().putString(KEY_INDOOR_PROFILES, v.joinToString(RS)).apply()
+
     var historyMonths: Int
         get() = sp.getInt(KEY_HISTORY_MONTHS, 12)
         set(v) = sp.edit().putInt(KEY_HISTORY_MONTHS, v).apply()
@@ -128,6 +133,7 @@ class Prefs(ctx: Context) {
         private const val KEY_HISTORY_MONTHS = "history_months"
         private const val KEY_SEEN_PROFILES = "seen_profiles"
         private const val KEY_NO_LEARN_PROFILES = "no_learn_profiles"
+        private const val KEY_INDOOR_PROFILES = "indoor_profiles"
         private const val RS = "\u001E"
         private const val US = "\u001F"
         private const val KEY_RIDE_STARTS = "ride_starts_ms"

@@ -361,8 +361,14 @@ class MainActivity : AppCompatActivity() {
             })
             return
         }
+        val indoor = prefs.indoorProfiles
         for ((id, name) in seen.entries.sortedBy { it.value.lowercase() }) {
             box.addView(android.widget.CheckBox(this).apply {
+                if (id in indoor) {   // no GPS indoors: never learned from, nothing to choose
+                    text = "$name (indoor)"; isChecked = false; isEnabled = false
+                    setTextColor(0xFF888888.toInt()); textSize = 15f
+                    return@apply
+                }
                 text = name
                 setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
                 isChecked = id !in prefs.noLearnProfiles
