@@ -8,6 +8,7 @@ import com.anpaiss.karooswitches.SwitchesDataType
 import io.hammerhead.karooext.KarooSystemService
 import io.hammerhead.karooext.extension.KarooExtension
 import io.hammerhead.karooext.models.ActiveRidePage
+import io.hammerhead.karooext.models.ActiveRideProfile
 import io.hammerhead.karooext.models.DataType
 import io.hammerhead.karooext.models.InRideAlert
 import io.hammerhead.karooext.models.OnLocationChanged
@@ -215,6 +216,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
     // il giro non insegna niente (modello, memoria tratti, confronti, FIT)
     private lateinit var simState: KarooSimState
     private val simGuard = SimRideGuard()
+    @Volatile private var rideProfileId: String? = null
 
     // Giro libero (registrazione senza route): il modello impara lo stesso, con la
     // guardia GPS (spostamento netto plausibile nell'ultimo minuto) al posto di
@@ -815,6 +817,15 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                     .format(physicsModel.massKg, if (reset) " (potenza appresa azzerata)" else ""))
             }
 
+            // ── Profilo di giro: da quali profili imparare (issue #1) ─────────────
+            consumerIds += karooSystem.addConsumer { event: ActiveRideProfile ->
+                val p = event.profile
+                if (p.id != rideProfileId) logger.log("SYS  ", "Profilo: ${p.name} (id ${p.id}, tipo ${p.defaultActivityType}, indoor ${p.indoor})" +
+                    if (p.id in prefs.noLearnProfiles) " — non si impara" else "")
+                rideProfileId = p.id
+                if (prefs.seenProfiles[p.id] != p.name) prefs.seenProfiles = prefs.seenProfiles + (p.id to p.name)
+            }
+
             // ── Stato uscita ──────────────────────────────────────────────────────
             // Modello e posizione vengono preservati tra le transizioni di stato:
             // il Karoo emette spesso Recording↔non-Recording per auto-pausa o cambi
@@ -833,8 +844,11 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                         freeRideSamples = 0
                         // Without consent nothing is learned live: the FIT import may still learn this ride later
                         liveRideStartMs = if (prefs.locationConsent) System.currentTimeMillis() else 0L
-                        if (simGuard.newRide(simState.active())) {
-                            onSimRide()   // niente foto per "non contarlo": resta quella dell'ultimo giro vero
+                        val simActive = simState.active()
+                        val noLearn = rideProfileId in prefs.noLearnProfiles
+                        if (simGuard.newRide(simActive || noLearn)) {
+                            // niente foto per "non contarlo": resta quella dell'ultimo giro vero
+                            if (simActive) onSimRide() else onNoLearnRide()
                         } else if (prefs.locationConsent) {
                             // Subito nelle prefs, non al primo salvataggio: se il Karoo riavvia
                             // l'estensione nei primi minuti, il FIT di questo giro non va reimportato
@@ -854,7 +868,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
                     maybeAskMta()
                 }
                 if (rideState is RideState.Recording && state !is RideState.Recording) {
-                    logger.log("RIDE ", if (simGuard.learning) "Sospesa — model salvato" else "Sospesa — giro simulato, niente salvato")
+                    logger.log("RIDE ", if (simGuard.learning) "Sospesa — model salvato" else "Sospesa — giro simulato o profilo escluso, niente salvato")
                     closeWayPass()
                     simGuard.learn { saveModel() }
                 }
@@ -1585,6 +1599,7 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
             if (rideState is RideState.Recording) { logger.log("HIST ", "Ricostruzione rimandata: registrazione in corso"); return@launch }
             logger.log("HIST ", "Ricostruzione dal storico: modello, memoria tratti ed elenco FIT azzerati")
             speedModel.reset()
+            physicsModel.reset()   // the import teaches it again too: else its old powers count twice
             wayMemory.clear()
             closeWayPass()
             runCatching { importedListFile().delete() }
@@ -1765,6 +1780,16 @@ class BetterEtaExtension : KarooExtension("better-eta", "1") {
         logger.log("SIM  ", SimState.LOG_LINE)
         sampleLog.note("sim=1 ${SimState.LOG_LINE}")
         if (liveRideStartMs > 0L) prefs.excludedRideStartsMs = prefs.excludedRideStartsMs + liveRideStartMs
+        discardWayPass()
+    }
+
+    /**
+     * Giro su un profilo da cui non si impara (issue #1): come un giro simulato, niente si impara né si salva, e il
+     * FIT resta fuori dall'import storico per sempre (anche senza consenso: l'import non sa di che profilo è un FIT).
+     */
+    private fun onNoLearnRide() {
+        logger.log("RIDE ", "Profilo escluso dall'apprendimento: il giro non insegna niente")
+        prefs.excludedRideStartsMs = prefs.excludedRideStartsMs + (liveRideStartMs.takeIf { it > 0L } ?: System.currentTimeMillis())
         discardWayPass()
     }
 

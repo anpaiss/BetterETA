@@ -340,12 +340,37 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        bindLearnProfiles()   // profiles seen since the last visit
         renderModel()
         renderResults()
         findViewById<TextView>(R.id.tv_overlay_status).text =
             "Overlay permission: " + if (Settings.canDrawOverlays(this)) "granted" else "NOT granted"
         renderStorageStatus()
         renderHistoryStatus()
+    }
+
+    /** One box per ride profile seen on the Karoo: ticked = BetterETA learns from its rides (issue #1). */
+    private fun bindLearnProfiles() {
+        val box = findViewById<android.widget.LinearLayout>(R.id.ll_learn_profiles)
+        box.removeAllViews()
+        val seen = prefs.seenProfiles
+        if (seen.isEmpty()) {
+            box.addView(TextView(this).apply {
+                text = "No ride profile seen yet: open one on the Karoo and it shows here."
+                setTextColor(0xFFFFFFFF.toInt()); textSize = 13f
+            })
+            return
+        }
+        for ((id, name) in seen.entries.sortedBy { it.value.lowercase() }) {
+            box.addView(android.widget.CheckBox(this).apply {
+                text = name
+                setTextColor(0xFFFFFFFF.toInt()); textSize = 15f
+                isChecked = id !in prefs.noLearnProfiles
+                setOnCheckedChangeListener { _, on ->
+                    prefs.noLearnProfiles = if (on) prefs.noLearnProfiles - id else prefs.noLearnProfiles + id
+                }
+            })
+        }
     }
 
     private fun renderHistoryStatus() {

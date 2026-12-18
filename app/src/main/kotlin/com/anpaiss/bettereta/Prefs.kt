@@ -95,6 +95,17 @@ class Prefs(ctx: Context) {
         get() = sp.getString(KEY_EXCLUDED_STARTS, null).orEmpty().split(';').mapNotNull { it.toLongOrNull() }
         set(v) = sp.edit().putString(KEY_EXCLUDED_STARTS, v.distinct().joinToString(";")).apply()
 
+    /** The Karoo ride profiles seen (id to name), for the settings' "Learn from" list (issue #1). */
+    var seenProfiles: Map<String, String>
+        get() = sp.getString(KEY_SEEN_PROFILES, null).orEmpty().split(RS).filter { it.isNotEmpty() }
+            .mapNotNull { r -> r.split(US).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+        set(v) = sp.edit().putString(KEY_SEEN_PROFILES, v.entries.joinToString(RS) { it.key + US + it.value }).apply()
+
+    /** Ids of the ride profiles BetterETA does not learn from: their rides count like simulated ones. */
+    var noLearnProfiles: Set<String>
+        get() = sp.getString(KEY_NO_LEARN_PROFILES, null).orEmpty().split(RS).filter { it.isNotEmpty() }.toSet()
+        set(v) = sp.edit().putString(KEY_NO_LEARN_PROFILES, v.joinToString(RS)).apply()
+
     var historyMonths: Int
         get() = sp.getInt(KEY_HISTORY_MONTHS, 12)
         set(v) = sp.edit().putInt(KEY_HISTORY_MONTHS, v).apply()
@@ -115,6 +126,10 @@ class Prefs(ctx: Context) {
         private const val KEY_LOCATION_CONSENT = "location_consent"
         private const val KEY_LOCATION_CONSENT_AT = "location_consent_at"
         private const val KEY_HISTORY_MONTHS = "history_months"
+        private const val KEY_SEEN_PROFILES = "seen_profiles"
+        private const val KEY_NO_LEARN_PROFILES = "no_learn_profiles"
+        private const val RS = "\u001E"
+        private const val US = "\u001F"
         private const val KEY_RIDE_STARTS = "ride_starts_ms"
         private const val KEY_EXCLUDED_STARTS = "excluded_ride_starts_ms"
         private const val RIDE_STARTS_KEPT = 30
